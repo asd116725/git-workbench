@@ -31,7 +31,7 @@ pub struct GitRemoteResult {
     pub warning: Option<String>,
 }
 
-/// 界面确认的推送目标，进入仓库锁后必须重新核对。
+/// 界面固定的远端写入目标，进入仓库锁后必须重新核对；仅推送可以建立跟踪。
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitPushTarget {
@@ -324,16 +324,31 @@ fn fetch_remotes(
     Ok(GitRemoteResult { warning: None })
 }
 
-fn fetch(repo: &Path, background: bool) -> GitResult<GitRemoteResult> {
+/// 定向获取只接受已配置的远程名称，沿用手动与后台获取各自的执行方式。
+fn fetch_selected(
+    repo: &Path,
+    background: bool,
+    remote: Option<&str>,
+) -> GitResult<GitRemoteResult> {
     let common = common_directory(repo)?;
+    let selected_remotes = || {
+        let mut remotes = remote_names(repo)?;
+        if let Some(remote) = remote {
+            remotes.retain(|name| name == remote);
+            if remotes.is_empty() {
+                return Err("上游对应的远程仓库已不存在，请检查 Git 配置。".into());
+            }
+        }
+        Ok(remotes)
+    };
     if background {
-        let remotes = with_common_directory(common.clone(), |_| remote_names(repo))?;
+        let remotes = with_common_directory(common.clone(), |_| selected_remotes())?;
         fetch_remotes(remotes, BACKGROUND_FETCH_TIMEOUT, |name, deadline| {
             background::fetch_remote(repo, &common, name, deadline)
         })
     } else {
         with_common_directory(common, |_| {
-            fetch_remotes(remote_names(repo)?, REMOTE_TIMEOUT, |name, deadline| {
+            fetch_remotes(selected_remotes()?, REMOTE_TIMEOUT, |name, deadline| {
                 let command = remote_command(
                     repo,
                     &["fetch", "--prune", "--no-recurse-submodules", "--", name],
@@ -345,7 +360,20 @@ fn fetch(repo: &Path, background: bool) -> GitResult<GitRemoteResult> {
     }
 }
 
+fn fetch(repo: &Path, background: bool) -> GitResult<GitRemoteResult> {
+    fetch_selected(repo, background, None)
+}
+
 fn pull(repo: &Path) -> GitResult<GitRemoteResult> {
+    pull_with_target(repo, None)
+}
+
+fn pull_with_target(repo: &Path, expected: Option<&GitPushTarget>) -> GitResult<GitRemoteResult> {
+    if let Some(expected) = expected
+        && common_directory(repo)? != Path::new(&expected.common_dir)
+    {
+        return Err("工作区状态已变化，请刷新后重试。".into());
+    }
     let current_branch = ensure_branch_ready(repo)?;
     let state = remote_status(repo)?;
     let remote = state
@@ -358,6 +386,11 @@ fn pull(repo: &Path) -> GitResult<GitRemoteResult> {
     let branch = state
         .upstream_branch
         .ok_or("当前分支没有唯一的远程上游分支，请先调整跟踪配置。")?;
+    if expected.is_some_and(|target| {
+        target.branch != current_branch || target.remote != remote || target.target_branch != branch
+    }) {
+        return Err("工作区状态已变化，请刷新后重试。".into());
+    }
     let before = git_line(repo, &["rev-parse", "HEAD"])?;
     let mut command = remote_command(
         repo,
@@ -681,22 +714,39 @@ fn push(
     }
 }
 
-/// 获取全部已配置远程的新引用，不改动工作区和当前分支。
+/// 获取指定或全部远程的新引用，不改动工作区和当前分支。
 #[tauri::command]
-pub async fn git_fetch(repo_path: String, background: Option<bool>) -> GitResult<GitRemoteResult> {
+pub async fn git_fetch(
+    repo_path: String,
+    background: Option<bool>,
+    remote: Option<String>,
+) -> GitResult<GitRemoteResult> {
     blocking(move || {
-        fetch(
-            &repository_root(&repo_path)?,
-            background.unwrap_or_default(),
-        )
+        let repo = repository_root(&repo_path)?;
+        let background = background.unwrap_or_default();
+        match remote.as_deref() {
+            Some(remote) => fetch_selected(&repo, background, Some(remote)),
+            None => fetch(&repo, background),
+        }
     })
     .await
 }
 
 /// 只快进到当前上游，禁用配置中的自动变基与自动暂存。
 #[tauri::command]
-pub async fn git_pull(repo_path: String) -> GitResult<GitRemoteResult> {
-    blocking(move || with_repository(&repo_path, pull)).await
+pub async fn git_pull(
+    repo_path: String,
+    expected: Option<GitPushTarget>,
+) -> GitResult<GitRemoteResult> {
+    blocking(move || {
+        with_repository(&repo_path, |repo| {
+            if expected.is_some() && repo != Path::new(&repo_path) {
+                return Err("工作区状态已变化，请刷新后重试。".into());
+            }
+            pull_with_target(repo, expected.as_ref())
+        })
+    })
+    .await
 }
 
 /// 只推送当前分支；首次发布时建立上游跟踪，后续固定使用该目标。

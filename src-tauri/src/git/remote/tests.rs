@@ -218,6 +218,7 @@ fn background_fetch_releases_the_common_lock_while_waiting_for_upload_pack() {
             tauri::async_runtime::block_on(git_fetch(
                 repo.to_string_lossy().into_owned(),
                 Some(true),
+                None,
             ))
         });
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -728,6 +729,34 @@ fn fetch_uses_real_remote_names_even_when_a_group_has_the_same_name() {
 }
 
 #[test]
+fn targeted_fetch_ignores_other_remotes_and_rejects_unknown_names() {
+    let fixture = Fixture::new();
+    fixture.seed();
+    let repo = &fixture.local;
+    let missing = repo.join("missing.git");
+    git(
+        repo,
+        &["remote", "add", "unavailable", missing.to_str().unwrap()],
+    )
+    .unwrap();
+    commit_file(&fixture.peer, "next.txt", "upstream update\n");
+    push(&fixture.peer, None).unwrap();
+
+    tauri::async_runtime::block_on(git_fetch(
+        repo.to_string_lossy().into_owned(),
+        None,
+        Some("origin".into()),
+    ))
+    .unwrap();
+    assert_eq!(
+        git_line(repo, &["rev-parse", "refs/remotes/origin/main"]).unwrap(),
+        git_line(&fixture.peer, &["rev-parse", "HEAD"]).unwrap(),
+    );
+    let error = fetch_selected(repo, false, Some(missing.to_str().unwrap())).unwrap_err();
+    assert!(error.contains("远程仓库已不存在"), "{error}");
+}
+
+#[test]
 fn fetch_continues_after_a_failed_remote_and_reports_each_failure() {
     let fixture = Fixture::new();
     fixture.seed();
@@ -755,6 +784,50 @@ fn fetch_continues_after_a_failed_remote_and_reports_each_failure() {
             git_line(&fixture.peer, &["rev-parse", "HEAD"]).unwrap()
         );
     }
+}
+
+#[test]
+fn planned_pull_rejects_a_changed_branch_or_upstream_before_fetching() {
+    let fixture = Fixture::new();
+    fixture.seed();
+    let repo = &fixture.local;
+    let before = git_line(repo, &["rev-parse", "refs/remotes/origin/main"]).unwrap();
+    commit_file(&fixture.peer, "next.txt", "next\n");
+    push(&fixture.peer, None).unwrap();
+    let expected = GitPushTarget {
+        common_dir: common_directory(repo).unwrap().to_str().unwrap().into(),
+        branch: "main".into(),
+        remote: "origin".into(),
+        target_branch: "main".into(),
+        set_upstream: false,
+    };
+    git(repo, &["switch", "-c", "other", "--track", "origin/main"]).unwrap();
+    assert!(
+        pull_with_target(repo, Some(&expected))
+            .unwrap_err()
+            .contains("工作区状态已变化")
+    );
+    git(repo, &["switch", "main"]).unwrap();
+    git(repo, &["config", "branch.main.merge", "refs/heads/other"]).unwrap();
+    assert!(
+        pull_with_target(repo, Some(&expected))
+            .unwrap_err()
+            .contains("工作区状态已变化")
+    );
+    assert_eq!(
+        git_line(repo, &["rev-parse", "refs/remotes/origin/main"]).unwrap(),
+        before,
+    );
+    git(repo, &["config", "branch.main.merge", "refs/heads/main"]).unwrap();
+    tauri::async_runtime::block_on(git_pull(
+        repo.to_string_lossy().into_owned(),
+        Some(expected),
+    ))
+    .unwrap();
+    assert_eq!(
+        git_line(repo, &["rev-parse", "HEAD"]).unwrap(),
+        git_line(&fixture.peer, &["rev-parse", "HEAD"]).unwrap(),
+    );
 }
 
 #[test]

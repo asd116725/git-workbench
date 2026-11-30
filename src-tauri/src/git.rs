@@ -816,18 +816,33 @@ fn commit(repo: &Path, summary: &str, description: &str) -> GitResult<CommitResu
     if summary.is_empty() {
         return Err("请填写提交说明。".into());
     }
-    let files = changes(repo)?;
-    if files.iter().any(|file| file.conflicted) {
+    if !git(repo, &["ls-files", "--unmerged", "-z"])?.is_empty() {
         return Err("仓库存在未解决的冲突，请解决并暂存后重试。".into());
     }
     if operation(repo)?.is_some() {
         return Err("仓库存在未完成的 Git 操作，请通过对应操作的完成入口继续。".into());
     }
-    if !files
-        .iter()
-        .any(|file| !matches!(file.status_index.as_str(), " " | "?"))
-    {
-        return Err("没有已暂存的文件可提交。".into());
+    // 提交前只检查索引，避免枚举未跟踪文件。仅标记为意向添加的文件不算已暂存。
+    let staged = run_git(
+        repo,
+        &[
+            "diff",
+            "--cached",
+            "--quiet",
+            "--ita-invisible-in-index",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--ignore-submodules=none",
+            "--",
+        ],
+    )?;
+    match staged.status.code() {
+        Some(0) => return Err("没有已暂存的文件可提交。".into()),
+        Some(1) => {}
+        _ => {
+            checked(staged)?;
+        }
     }
     let message = if description.trim().is_empty() {
         format!("{summary}\n")

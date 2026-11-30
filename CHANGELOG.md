@@ -6,6 +6,17 @@ Versions use `major.minor.patch`, with a `v` prefix for Git tags. The `0.1.x` se
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-11-30
+
+**English** | [简体中文](https://github.com/asd116725/git-workbench/blob/v1.19.0/CHANGELOG.zh-CN.md#1190---2026-11-30)
+
+- Sync from the status bar next to the branch name. See incoming and outgoing commit counts, fetch the tracked remote, and pull or push as needed. Diverged branches require merge confirmation. Conflicts pause the push.
+- Keep working in other repositories during a sync or commit. Progress stays with the originating worktree, and linked worktrees in the same repository remain available for reading.
+- Check the selected ref when returning to Commit History and refresh the list if new commits are available. Keep the active filter and the selected commit when it still appears in the results.
+- Check the index before committing without scanning untracked files. Show Git hook and refresh progress separately.
+
+The macOS Apple Silicon (arm64) installer uses ad-hoc signing and has not been notarized by Apple. See the [installation guide](https://github.com/asd116725/git-workbench/blob/v1.19.0/docs/installation.md).
+
 ## [1.18.0] - 2026-11-25
 
 **English** | [简体中文](https://github.com/asd116725/git-workbench/blob/v1.18.0/CHANGELOG.zh-CN.md#1180---2026-11-25)

@@ -38,7 +38,7 @@ export type WorktreeRemovalMode = 'delete' | 'cleanMissing';
 /** Git 已移除登记时，warning 保留可能的目录清理错误。 */
 export interface WorktreeRemovalResult { warning: string | null }
 
-/** 推送开始时固定工作树所属仓库、源分支和远程分支，并交给原生层再次核对。 */
+/** 固定同步或推送的仓库与分支；仅首次推送允许建立上游。 */
 export interface GitPushTarget {
   commonDir: string;
   branch: string;
@@ -125,9 +125,10 @@ export const nativeGit = {
   status: (repoPath: string) => invoke<NativeRepository>('git_status', { repoPath }),
   removeWorktree: (commonDir: string, worktreePath: string, mode: WorktreeRemovalMode) =>
     invoke<WorktreeRemovalResult>('git_remove_worktree', { commonDir, worktreePath, mode }),
-  /** 后台获取使用较短时限，手动获取保持既有调用参数。 */
-  fetch: (repoPath: string, background = false) => invoke<GitRemoteResult>('git_fetch', background ? { repoPath, background } : { repoPath }),
-  pull: (repoPath: string) => invoke<GitRemoteResult>('git_pull', { repoPath }),
+  /** 后台获取使用较短时限；状态栏同步可以只获取当前上游所在远程。 */
+  fetch: (repoPath: string, background = false, remote?: string) =>
+    invoke<GitRemoteResult>('git_fetch', { repoPath, ...(background && { background }), ...(remote !== undefined && { remote }) }),
+  pull: (repoPath: string, expected?: GitPushTarget) => invoke<GitRemoteResult>('git_pull', { repoPath, ...(expected && { expected }) }),
   push: (repoPath: string, remote: string | undefined, expected: GitPushTarget) =>
     invoke<GitRemoteResult>('git_push', { repoPath, remote: remote ?? null, expected }),
   branches: (repoPath: string) => invoke<GitBranch[]>('git_branches', { repoPath }),

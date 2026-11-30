@@ -239,7 +239,10 @@ describe('真实仓库写入', () => {
     await expect(useWorkbench.getState().commit()).rejects.toThrow('Author identity unknown');
     expect(useWorkbench.getState().drafts[currentWorktree().id]).toEqual(draft);
     expect(getChanges(currentWorktree(), 'staged')).toHaveLength(1);
-    expect(useWorkbench.getState().busy).toBe(false);
+    expect(useWorkbench.getState()).toMatchObject({ busy: false,
+      repositoryOperationIssues: { [currentWorktree().id]: { message: 'Author identity unknown' } },
+    });
+    expect(useWorkbench.getState().repositoryOperations).toEqual({});
   });
 
   it('提交成功清空本仓库草稿，后续刷新失败仍返回成功 hash', async () => {
@@ -252,8 +255,65 @@ describe('真实仓库写入', () => {
     });
     await expect(useWorkbench.getState().commit()).resolves.toBe('abc123');
     expect(useWorkbench.getState().drafts[currentWorktree().id]).toEqual({ message: '' });
-    expect(useWorkbench.getState().error).toBe('操作已完成，但刷新失败：仓库暂时不可用');
+    expect(useWorkbench.getState().repositoryOperationIssues[currentWorktree().id]?.message).toBe('操作已完成，但刷新失败：仓库暂时不可用');
     expect(useWorkbench.getState().busy).toBe(false);
+  });
+
+  it('提交期间可操作其他仓库，提交后的刷新只回写发起工作区', async () => {
+    const other = { ...mainMetadata, path: '/test/other', name: 'other', branch: 'topic' };
+    let otherRepository = { ...baseRepository, ...other, repositoryName: other.name,
+      commonDir: '/test/other/.git', worktrees: [other], files: [baseRepository.files[0]],
+    };
+    const committing = deferred<{ commitId: string }>();
+    const commitStatus = deferred<NativeRepository>();
+    mockedInvoke.mockImplementation(async (command, args) => {
+      const target = args as { path?: string; repoPath?: string } | undefined;
+      const isOther = (target?.path ?? target?.repoPath) === other.path;
+      if (command === 'git_open') return isOther ? otherRepository : baseRepository;
+      if (command === 'git_status') return isOther ? otherRepository : commitStatus.promise;
+      if (command === 'git_commit') return committing.promise;
+      if (command === 'git_diff') return textDiff;
+      if (command === 'git_stage' && isOther) {
+        otherRepository = { ...otherRepository, files: [{ ...otherRepository.files[0], statusIndex: 'M', statusWorktree: ' ' }] };
+      }
+      return undefined;
+    });
+    const state = useWorkbench.getState();
+    await state.openRepository(other.path);
+    const otherId = currentWorktree().id;
+    await state.openRepository(mainMetadata.path);
+    const sourceId = currentWorktree().id;
+    const repositoryId = `native-repository:${baseRepository.commonDir}`;
+    const snapshot = { ...baseRepository, files: [] };
+    state.setDraft({ message: '原工作区的提交' });
+    const pending = state.commit();
+    try {
+      expect(useWorkbench.getState()).toMatchObject({ busy: false,
+        repositoryOperations: { [repositoryId]: { kind: 'commit', worktreeId: sourceId, branch: 'main' } },
+      });
+      await expect(state.commit()).rejects.toThrow('Git 操作正在进行');
+      state.selectWorktree(otherId);
+      await vi.waitFor(() => expect(useWorkbench.getState().refreshing).toBe(false));
+      await state.stage('first.ts');
+      expect(mockedInvoke).toHaveBeenCalledWith('git_stage', { repoPath: other.path, paths: ['first.ts'] });
+      state.setDraft({ message: '另一个仓库的草稿' });
+
+      committing.resolve({ commitId: 'new-commit' });
+      await vi.waitFor(() => expect(useWorkbench.getState().repositoryOperations[repositoryId]?.commitResult).toBe('committed'));
+      commitStatus.resolve(snapshot);
+      await expect(pending).resolves.toBe('new-commit');
+      const result = useWorkbench.getState();
+      expect(result).toMatchObject({ activeWorktreeId: otherId, busy: false, error: null,
+        drafts: { [sourceId]: { message: '' }, [otherId]: { message: '另一个仓库的草稿' } },
+      });
+      expect(result.repositoryOperations).toEqual({});
+      expect(findWorktree(result.repositories, sourceId)?.files).toEqual([]);
+      expect(getChanges(currentWorktree(), 'staged').map(file => file.id)).toEqual(['first.ts']);
+    } finally {
+      committing.resolve({ commitId: 'new-commit' });
+      commitStatus.resolve(snapshot);
+      await pending;
+    }
   });
 
   it('写操作串行并锁定工作区；旧刷新不能覆盖暂存后的状态', async () => {

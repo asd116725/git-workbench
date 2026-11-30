@@ -269,8 +269,23 @@ button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .ai-commit-actions button { font-size: 12px; }
 .ai-commit-action-spacer { flex: 1; }
 .statusbar { display: flex; flex-shrink: 0; align-items: center; gap: 17px; height: 46px; padding: 0 18px; border-top: 1px solid var(--border); color: var(--muted-foreground); background: var(--sidebar); font-size: 13px; user-select: none; }
+.status-branch-group { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .status-branch { display: flex; align-items: center; gap: 8px; max-width: 270px; overflow: hidden; white-space: nowrap; }
 .status-branch .codicon { font-size: 14px; }
+.status-sync-trigger { display: inline-flex; flex: none; }
+.status-sync-trigger .status-sync { height: 27px; gap: 8px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--blue) 25%, var(--widget-border)); border-radius: 5px; background: color-mix(in srgb, var(--blue) 9%, var(--sidebar)); color: var(--blue); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.status-sync-trigger .status-sync:hover { border-color: color-mix(in srgb, var(--blue) 55%, var(--widget-border)); background: color-mix(in srgb, var(--blue) 18%, var(--sidebar)); }
+.status-sync[aria-busy='true'] { opacity: 1; }
+.status-sync .codicon { font-size: 14px; }
+.status-sync-counts { display: inline-flex; align-items: center; gap: 9px; }
+.status-sync-count { display: inline-flex; align-items: center; gap: 2px; color: var(--muted-foreground); }
+.status-sync-count[data-pending='true'] { color: var(--blue); }
+.status-sync-tooltip { flex-direction: column; align-items: flex-start; gap: 2px; }
+.status-sync-tooltip small { font-size: 11px; overflow-wrap: anywhere; }
+.sync-confirm-dialog[data-slot='dialog-content'] { max-width: min(460px, calc(100vw - 32px)); padding: 20px; border-radius: 8px; background: var(--background); }
+.sync-confirm-target { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 10px; border: 1px solid var(--widget-border); border-radius: 5px; background: var(--sidebar); overflow-wrap: anywhere; }
+.sync-confirm-note { font-size: 12px; color: var(--muted-foreground); }
+.sync-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .status-divider { width: 1px; height: 13px; background: var(--input); }
 .status-demo { display: flex; align-items: center; gap: 5px; color: var(--subtle-foreground); font-size: 10px; }
 .status-demo .codicon { font-size: 12px; }

@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { RemoteActions, RemoteCheckIndicator, RemoteIntegrationNotice } from './RemoteActions';
+import { StatusbarSync } from './StatusbarSync';
 import { setLanguage } from '../lib/i18n';
 import { remoteBlockReason } from '../lib/remote-view';
 import type { useWorkbench } from '../lib/store';
@@ -25,11 +26,11 @@ const unpublished: Worktree = {
 const sibling = { ...worktree, id: 'sibling', path: '/test/sibling' };
 const independent = { ...worktree, id: 'independent', path: '/test/independent' };
 const workspace = [{ id: 'repo', name: 'remote', worktrees: [worktree, sibling] }, { id: 'different', name: 'other', worktrees: [independent] }];
-const pushing = { repo: { worktreeId: worktree.id, branch: worktree.branch } };
+const pushing = { repo: { kind: 'push' as const, worktreeId: worktree.id, branch: worktree.branch } };
 
 function mockWorkbench(overrides: Partial<ReturnType<typeof useWorkbench.getState>> = {}) {
   hooks.workbench.mockReturnValue({
-    repositories: workspace, activeWorktreeId: worktree.id, pushes: {}, busy: false,
+    repositories: workspace, activeWorktreeId: worktree.id, repositoryOperations: {}, busy: false,
     refreshing: false, remoteOperation: null, remoteCheck: null, runRemote: vi.fn(), ...overrides,
   });
 }
@@ -40,9 +41,31 @@ function renderStatus(target = worktree) {
   return renderToStaticMarkup(<TooltipProvider><RemoteCheckIndicator worktree={target} /><RemoteIntegrationNotice worktree={target} onMerge={vi.fn()} /></TooltipProvider>);
 }
 
+function renderSync(target = worktree) { return renderToStaticMarkup(<TooltipProvider><StatusbarSync worktree={target} /></TooltipProvider>); }
+
 beforeEach(() => mockWorkbench());
 
 afterEach(() => setLanguage('zh-CN'));
+
+describe('状态栏同步按钮', () => {
+  it('用同一个按钮显示两个方向的计数，零和未知值分别展示', () => {
+    expect(renderSync()).toContain('aria-label="同步更改，0 个待拉取提交，3 个待推送提交"');
+    const unknown = renderSync({ ...worktree, remote: { ...worktree.remote!, behind: null } });
+    expect(unknown).toContain('aria-label="同步更改，待拉取数量未知，3 个待推送提交"');
+    expect(unknown).toMatch(/status-sync-count[^>]*>—/);
+    expect(unknown).toContain('codicon-arrow-down');
+    expect(unknown).toContain('codicon-arrow-up');
+  });
+
+  it('不为未跟踪分支提供同步，同工作树推送期间呈现忙碌状态', () => {
+    expect(renderSync(unpublished)).toBe('');
+    mockWorkbench({ repositoryOperations: pushing });
+    const html = renderSync();
+    expect(html).toContain('disabled=""');
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain('同步中…');
+  });
+});
 
 describe('远程工具栏', () => {
   it.each([
@@ -106,7 +129,7 @@ describe('远程工具栏', () => {
   ] as const)('%s 的发布入口和运行态使用对应文案', (language, label, progress) => {
     setLanguage(language);
     expect(render(unpublished)).toContain(`aria-label="${label}"`);
-    mockWorkbench({ pushes: pushing });
+    mockWorkbench({ repositoryOperations: pushing });
     const html = render(unpublished);
     expect(html).toContain(`aria-label="${progress}"`);
     expect(html.match(/codicon-loading spin/g)).toHaveLength(1);
@@ -122,7 +145,7 @@ describe('远程工具栏', () => {
   });
 
   it('后台推送只在发起工作树显示进度，同仓库只读，独立仓库可操作', () => {
-    mockWorkbench({ pushes: pushing });
+    mockWorkbench({ repositoryOperations: pushing });
     const html = render();
     expect(html).toContain('aria-label="推送中"');
     expect(html.match(/codicon-loading spin/g)).toHaveLength(1);

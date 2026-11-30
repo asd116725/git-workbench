@@ -8,6 +8,7 @@ import { nativeGit, nativeRepositoryIdPrefix, toRepository, toWorktree, worktree
 import { previewDemoDiscard } from './discard';
 import { commitBlockReason } from './merge-view';
 import { remoteBlockReason } from './remote-view';
+import { executeWorktreeSync, type WorktreeSyncResult } from './remote-sync';
 import { useHistory } from './history-store';
 import { orderedItems, useSidebarOrder } from './sidebar-order';
 import type { GitPushTarget, NativeRepository, WorktreeRemovalMode, WorktreeRemovalResult } from './native-git';
@@ -28,10 +29,16 @@ export interface BranchState { items: GitBranch[]; loading: boolean; error: stri
 /** 检查结果只属于该工作区；网络失败独立于本地读取错误。 */
 export interface RemoteCheckState { worktreeId: string; checking: boolean; error: string | null }
 
-/** 公共 Git 目录内同时只允许一个推送，状态始终显示在发起的工作树。 */
-interface BackgroundPush { worktreeId: string; branch: string }
+/** 后台写操作按公共 Git 目录互斥，进度和结果归发起的工作树。 */
+interface RepositoryOperation {
+  kind: 'push' | 'commit' | 'sync';
+  worktreeId: string;
+  branch: string;
+  /** Git 已退出，正在读回暂存区和工作区。 */
+  commitResult?: 'committed' | 'failed';
+}
 
-interface PushIssue { branch: string; message: string }
+interface RepositoryOperationIssue { branch: string; message: string }
 
 const emptyBranches: BranchState = { items: [], loading: false, error: null };
 const emptyDiff: DiffState = { file: null, loading: false, notice: null, error: null };
@@ -154,10 +161,10 @@ interface WorkbenchState {
   view: 'changes' | 'history';
   drafts: Record<string, CommitDraft>;
   mergeDrafts: Record<string, MergeDraft>;
-  /** 前台写操作仍使用界面互斥，后台推送只锁住所在的仓库。 */
+  /** 前台写操作仍使用界面互斥，后台写操作只锁住所在的仓库。 */
   busy: boolean;
-  pushes: Record<string, BackgroundPush>;
-  pushIssues: Record<string, PushIssue>;
+  repositoryOperations: Record<string, RepositoryOperation>;
+  repositoryOperationIssues: Record<string, RepositoryOperationIssue>;
   restoring: boolean;
   refreshing: boolean;
   /** 静默读取不锁定界面；调度器仍需等待本次读取完成。 */
@@ -173,6 +180,8 @@ interface WorkbenchState {
   /** 后台获取不锁界面，取消信号用于丢弃旧工作区或已卸载的响应。 */
   checkRemote: (signal: AbortSignal) => Promise<void>;
   runRemote: (action: GitRemoteAction, remote?: string) => Promise<GitRemoteResult>;
+  /** 同步按发起仓库互斥，切换活动工作树后仍在原路径继续。 */
+  synchronizeWorktree: (worktree: Worktree, confirmed?: GitMergePreview) => Promise<WorktreeSyncResult>;
   /** 分支选择器已有缓存时可以合并刷新，合并、创建与删除仍要求立即读取。 */
   loadBranches: (options?: { allowCached?: boolean }) => Promise<void>;
   /** 普通切换只等本地 Git 确认，显式更新还等待上游快进结果。 */
@@ -222,8 +231,8 @@ function initialState() {
     drafts: worktree ? { [worktree.id]: { message: 'fix(editor): 修复 Markdown 滚动同步\n\n统一预览与源码滚动位置' } } : {},
     mergeDrafts: {} as Record<string, MergeDraft>,
     busy: false,
-    pushes: {} as Record<string, BackgroundPush>,
-    pushIssues: {} as Record<string, PushIssue>,
+    repositoryOperations: {} as Record<string, RepositoryOperation>,
+    repositoryOperationIssues: {} as Record<string, RepositoryOperationIssue>,
     restoring: false,
     refreshing: false,
     autoRefreshing: false,
@@ -241,18 +250,18 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : typeof error === 'string' ? error : 'Git 操作失败，请重试。';
 }
 
-/** 关联工作树共享推送锁，独立仓库不受影响。 */
-export function pushForWorktree(
-  state: Pick<WorkbenchState, 'repositories' | 'activeWorktreeId' | 'pushes'>,
+/** 关联工作树共享仓库的后台写操作锁。 */
+export function repositoryOperationForWorktree(
+  state: Pick<WorkbenchState, 'repositories' | 'activeWorktreeId' | 'repositoryOperations'>,
   worktreeId = state.activeWorktreeId,
-): BackgroundPush | undefined {
+): RepositoryOperation | undefined {
   const repository = state.repositories.find(item => item.worktrees.some(worktree => worktree.id === worktreeId));
-  return repository && state.pushes[repository.id];
+  return repository && state.repositoryOperations[repository.id];
 }
 
 /** 判断当前工作区能否发起 Git 写操作，导航只受前台操作限制。 */
 export function isActiveWorktreeBusy(state: WorkbenchState): boolean {
-  return state.busy || Boolean(pushForWorktree(state));
+  return state.busy || Boolean(repositoryOperationForWorktree(state));
 }
 
 /** 原生模式操作真实仓库；浏览器预览保持独立的示例快照。 */
@@ -267,6 +276,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
   let previousRemoteCheck: RemoteCheckState | null = null;
   let restorePromise: Promise<void> | undefined;
   const mergePreviewWorktrees = new WeakMap<GitMergePreview, string>();
+  const syncPreviewWorktrees = new WeakMap<GitMergePreview, string>();
   const deletePreviewWorktrees = new WeakMap<GitDeleteBranchPreview, string>();
   const discardPreviewWorktrees = new WeakMap<GitDiscardPreview, string>();
   const demoBranchStates = new Map<string, DemoBranchState>();
@@ -343,14 +353,14 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
     ++remoteCheckVersion;
     previousRemoteCheck = null;
     const native = worktree?.source === 'native';
-    const waitingForPush = worktree && pushForWorktree({ ...get(), repositories }, worktree.id);
+    const waiting = worktree && repositoryOperationForWorktree({ ...get(), repositories }, worktree.id);
     const selection = worktree && !native ? resolveSelection(worktree) : null;
     set({
       repositories, activeWorktreeId: worktree?.id ?? '', selection, view: worktree ? get().view : 'changes',
-      refreshing: native && !waitingForPush, autoRefreshing: false, error: null, autoRefreshError: null,
+      refreshing: native && !waiting, autoRefreshing: false, error: null, autoRefreshError: null,
       diff: emptyDiff, branches: emptyBranches, remoteCheck: null,
     });
-    if (native && !waitingForPush) void refresh({}, fallback);
+    if (native && !waiting) void refresh({}, fallback);
     else if (worktree && !native) void loadDiff(worktree, selection);
   }
 
@@ -472,11 +482,11 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       remoteCheck: state.remoteCheck?.checking ? previousRemoteCheck : state.remoteCheck };
   }
 
-  /** 声明目标仓库的前台操作检查该仓库的推送锁；打开新路径仅受前台互斥限制。 */
+  /** 声明目标仓库的前台操作检查该仓库的后台锁；打开新路径仅受前台互斥限制。 */
   function beginMutation({ preserveDiff = false, repositoryId }: { preserveDiff?: boolean; repositoryId?: string | null } = {}) {
     const state = get();
-    const push = repositoryId === undefined ? pushForWorktree(state) : repositoryId && state.pushes[repositoryId];
-    if (state.busy || push) throw new Error('Git 操作正在进行，请稍候。');
+    const operation = repositoryId === undefined ? repositoryOperationForWorktree(state) : repositoryId && state.repositoryOperations[repositoryId];
+    if (state.busy || operation) throw new Error('Git 操作正在进行，请稍候。');
     set({ ...invalidateActiveReads(preserveDiff), busy: true });
   }
 
@@ -567,15 +577,46 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
     }
   }
 
-  /** 推送读回只合并发起仓库，即使用户已在别的仓库发起新的操作。 */
-  async function refreshAfterPush(worktree: Worktree, repositoryId: string, completed: boolean): Promise<string[]> {
+  function beginRepositoryOperation(repositoryId: string, worktree: Worktree, kind: RepositoryOperation['kind']) {
+    const state = get();
+    if (state.busy || state.repositoryOperations[repositoryId]) throw new Error('Git 操作正在进行，请稍候。');
+    const task = { kind, worktreeId: worktree.id, branch: worktree.branch };
+    const repositoryOperationIssues = { ...state.repositoryOperationIssues };
+    delete repositoryOperationIssues[worktree.id];
+    set({ ...invalidateActiveReads(true), repositoryOperations: { ...state.repositoryOperations, [repositoryId]: task }, repositoryOperationIssues });
+  }
+
+  function finishRepositoryOperation(repositoryId: string, worktreeId: string) {
+    const state = get();
+    const repositoryOperations = { ...state.repositoryOperations };
+    delete repositoryOperations[repositoryId];
+    const refreshSibling = !state.busy && state.activeWorktreeId !== worktreeId
+      && state.repositories.find(item => item.id === repositoryId)?.worktrees.some(item => item.id === state.activeWorktreeId);
+    set({ repositoryOperations, ...(refreshSibling && { refreshing: true }) });
+    if (refreshSibling) void refresh();
+  }
+
+  function recordRepositoryOperationIssue(worktree: Worktree, message: string) {
+    set(state => ({
+      repositoryOperationIssues: { ...state.repositoryOperationIssues, [worktree.id]: { branch: worktree.branch, message } },
+    }));
+  }
+
+  /** 后台读回只合并发起仓库，避免覆盖另一个工作区的选中项和读取。 */
+  async function readRepositoryOperationSnapshot(worktree: Worktree, repositoryId: string) {
+    const result = await nativeGit.status(worktree.path);
+    if (result.path !== worktree.path || `${nativeRepositoryIdPrefix}${result.commonDir}` !== repositoryId) {
+      throw new Error('工作区状态已变化，请刷新后重试。');
+    }
+    if (get().activeWorktreeId === worktree.id) ++statusVersion;
+    void applyNativeRepository(result, get().selection, { silent: true, keepActive: true });
+    return findWorktree(get().repositories, worktree.id)!;
+  }
+
+  async function refreshAfterRepositoryRemoteOperation(worktree: Worktree, repositoryId: string, completed: boolean): Promise<string[]> {
+    let updated: Worktree;
     try {
-      const result = await nativeGit.status(worktree.path);
-      if (result.path !== worktree.path || `${nativeRepositoryIdPrefix}${result.commonDir}` !== repositoryId) {
-        throw new Error('工作区状态已变化，请刷新后重试。');
-      }
-      if (get().activeWorktreeId === worktree.id) ++statusVersion;
-      void applyNativeRepository(result, get().selection, { silent: true, keepActive: true });
+      updated = await readRepositoryOperationSnapshot(worktree, repositoryId);
     } catch (error) {
       invalidateBranchSync(worktree);
       set(state => ({
@@ -585,7 +626,6 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       }));
       return [`${completed ? '操作已完成，但刷新失败' : '远程操作失败，且无法刷新仓库状态'}：${errorMessage(error)}`];
     }
-    const updated = findWorktree(get().repositories, worktree.id)!;
     const visible = get().activeWorktreeId === worktree.id;
     const branchRead = visible ? loadBranches(updated) : undefined;
     const version = branchVersion;
@@ -617,31 +657,113 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       commonDir: repository.id.slice(nativeRepositoryIdPrefix.length),
       branch: worktree.branch, remote: remoteName, targetBranch, setUpstream: !upstream.upstreamRemote,
     };
-    const task = { worktreeId: worktree.id, branch: target.branch };
-    const pushIssues = { ...state.pushIssues };
-    delete pushIssues[worktree.id];
-    set({ ...invalidateActiveReads(true), pushes: { ...state.pushes, [repository.id]: task }, pushIssues });
+    beginRepositoryOperation(repository.id, worktree, 'push');
 
     try {
       let result: GitRemoteResult | undefined;
       let failure: unknown;
       try { result = await nativeGit.push(worktree.path, remote, target); }
       catch (error) { failure = error; }
-      const refreshWarnings = await refreshAfterPush(worktree, repository.id, Boolean(result));
+      const refreshWarnings = await refreshAfterRepositoryRemoteOperation(worktree, repository.id, Boolean(result));
       const warning = [result?.warning, ...refreshWarnings].filter(Boolean).join('\n') || null;
       const message = result ? warning : [errorMessage(failure), warning].filter(Boolean).join('\n');
-      if (message) set(state => ({
-        pushIssues: { ...state.pushIssues, [worktree.id]: { branch: task.branch, message } },
-      }));
+      if (message) recordRepositoryOperationIssue(worktree, message);
       if (!result) throw Object.assign(new Error(errorMessage(failure)), { cause: failure });
       return { warning };
     } finally {
-      const state = get();
-      const pushes = { ...state.pushes };
-      delete pushes[repository.id];
-      const refreshSibling = !state.busy && state.activeWorktreeId !== worktree.id && pushForWorktree(state) === task;
-      set({ pushes, ...(refreshSibling && { refreshing: true }) });
-      if (refreshSibling) void refresh();
+      finishRepositoryOperation(repository.id, worktree.id);
+    }
+  }
+
+  async function synchronizeWorktree(worktree: Worktree, confirmed?: GitMergePreview): Promise<WorktreeSyncResult> {
+    const state = get();
+    const repository = state.repositories.find(item => item.worktrees.some(tree => tree.id === worktree.id));
+    const current = repository?.worktrees.find(tree => tree.id === state.activeWorktreeId);
+    const upstream = worktree.remote;
+    if (!repository || !current || current.id !== worktree.id || current.branch !== worktree.branch ||
+      current.remote?.upstreamRemote !== upstream?.upstreamRemote || current.remote?.upstreamBranch !== upstream?.upstreamBranch ||
+      (confirmed && (confirmed.sourceRef !== current.remote?.upstreamRef || confirmed.targetBranch !== current.branch || syncPreviewWorktrees.get(confirmed) !== current.id))) {
+      throw new Error('工作区状态已变化，请刷新后重试。');
+    }
+    if (state.refreshing) throw new Error('Git 操作正在进行，请稍候。');
+    const blocked = remoteBlockReason(current, 'pull');
+    if (blocked) throw new Error(blocked);
+    if (!upstream?.upstreamRemote || !upstream.upstreamBranch) throw new Error('当前分支没有唯一的远程上游分支，请先调整跟踪配置。');
+    const target: GitPushTarget = {
+      commonDir: repository.id.slice(nativeRepositoryIdPrefix.length), branch: worktree.branch,
+      remote: upstream.upstreamRemote, targetBranch: upstream.upstreamBranch, setUpstream: false,
+    };
+
+    beginRepositoryOperation(repository.id, worktree, 'sync');
+    if (confirmed) syncPreviewWorktrees.delete(confirmed);
+    try {
+      let result: WorktreeSyncResult | undefined;
+      let failure: unknown;
+      try {
+        result = await executeWorktreeSync(worktree.path, target,
+          () => readRepositoryOperationSnapshot(worktree, repository.id), confirmed);
+      } catch (error) { failure = error; }
+
+      const warnings = await refreshAfterRepositoryRemoteOperation(worktree, repository.id, Boolean(result));
+      if (!result) {
+        const message = errorMessage(failure);
+        recordRepositoryOperationIssue(worktree, [message, ...warnings].join('\n'));
+        throw Object.assign(new Error(message), { cause: failure });
+      }
+      if (!confirmed && get().activeWorktreeId === worktree.id && findWorktree(get().repositories, worktree.id)?.remote) {
+        set({ remoteCheck: { worktreeId: worktree.id, checking: false, error: null } });
+      }
+      if (result.outcome === 'confirm') {
+        syncPreviewWorktrees.set(result.preview, worktree.id);
+        if (warnings.length) recordRepositoryOperationIssue(worktree, warnings.join('\n'));
+        return result;
+      }
+      if ((result.outcome === 'conflicts' || result.outcome === 'pending') && get().activeWorktreeId === worktree.id) set({ view: 'changes' });
+      const warning = [result.warning, ...warnings].filter(Boolean).join('\n') || null;
+      if (warning) recordRepositoryOperationIssue(worktree, warning);
+      return { ...result, warning };
+    } finally {
+      finishRepositoryOperation(repository.id, worktree.id);
+    }
+  }
+
+  function clearCommittedDraft(worktreeId: string, draft: CommitDraft) {
+    set(state => state.drafts[worktreeId]?.message === draft.message
+      ? { drafts: { ...state.drafts, [worktreeId]: emptyDraft } } : {});
+  }
+
+  /** Git 完成后单独显示刷新阶段，失败的 hook 也可能已改动暂存区。 */
+  async function runCommit(worktree: Worktree, draft: CommitDraft, summary: string, description: string) {
+    const repository = get().repositories.find(item => item.worktrees.some(item => item.id === worktree.id))!;
+    beginRepositoryOperation(repository.id, worktree, 'commit');
+    try {
+      let commitId: string;
+      const showCommitResult = (commitResult: NonNullable<RepositoryOperation['commitResult']>) => set(state => ({
+        repositoryOperations: {
+          ...state.repositoryOperations,
+          [repository.id]: { ...state.repositoryOperations[repository.id], commitResult },
+        },
+      }));
+      try {
+        ({ commitId } = await nativeGit.commit(worktree.path, summary, description));
+      } catch (cause) {
+        const message = errorMessage(cause);
+        showCommitResult('failed');
+        recordRepositoryOperationIssue(worktree, message);
+        try { await readRepositoryOperationSnapshot(worktree, repository.id); }
+        catch { /* Git 原始报错保留在发起工作树。 */ }
+        throw Object.assign(new Error(message), { cause });
+      }
+      clearCommittedDraft(worktree.id, draft);
+      showCommitResult('committed');
+      try { await readRepositoryOperationSnapshot(worktree, repository.id); }
+      catch (cause) {
+        invalidateBranchSync(worktree);
+        recordRepositoryOperationIssue(worktree, `操作已完成，但刷新失败：${errorMessage(cause)}`);
+      }
+      return commitId;
+    } finally {
+      finishRepositoryOperation(repository.id, worktree.id);
     }
   }
 
@@ -831,6 +953,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
 
   return {
     ...freshState(),
+    synchronizeWorktree,
     checkRemote: async signal => {
       const state = get();
       const worktree = findWorktree(state.repositories, state.activeWorktreeId);
@@ -882,7 +1005,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       let failure: unknown;
       try {
         try {
-          result = await nativeGit[action](worktree.path);
+          result = action === 'fetch' ? await nativeGit.fetch(worktree.path, false, remote) : await nativeGit.pull(worktree.path);
         } catch (error) { failure = error; }
         /** 失败的 fetch/pull 仍可能已更新引用，因此两种结果都重新读取仓库和分支。 */
         await refreshAfterMutation(worktree, result ? undefined : '远程操作失败，且无法刷新仓库状态');
@@ -915,7 +1038,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       if (!isTauri()) throw new Error('请在桌面应用中打开本地仓库。');
       const state = get();
       const registered = state.repositories.flatMap(repository => repository.worktrees).find(worktree => worktree.path === path);
-      if (registered && !state.busy && pushForWorktree(state, registered.id)) {
+      if (registered && !state.busy && repositoryOperationForWorktree(state, registered.id)) {
         state.selectWorktree(registered.id);
         return;
       }
@@ -937,7 +1060,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
     },
     removeRepository: id => {
       const state = get();
-      if (state.busy || state.restoring || state.pushes[id] || state.backgroundFetchingRepositoryIds.includes(id)) throw new Error('Git 操作正在进行，请稍候。');
+      if (state.busy || state.restoring || state.repositoryOperations[id] || state.backgroundFetchingRepositoryIds.includes(id)) throw new Error('Git 操作正在进行，请稍候。');
       const repository = state.repositories.find(item => item.id === id);
       if (!repository) return;
       const active = repository.worktrees.some(item => item.id === state.activeWorktreeId);
@@ -960,7 +1083,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
     },
     removeWorktree: async (repositoryId, worktreeId, mode) => {
       const state = get();
-      if (state.busy || state.restoring || state.pushes[repositoryId] || state.backgroundFetchingRepositoryIds.includes(repositoryId)) throw new Error('Git 操作正在进行，请稍候。');
+      if (state.busy || state.restoring || state.repositoryOperations[repositoryId] || state.backgroundFetchingRepositoryIds.includes(repositoryId)) throw new Error('Git 操作正在进行，请稍候。');
       const repository = state.repositories.find(item => item.id === repositoryId);
       const target = repository?.worktrees.find(item => item.id === worktreeId);
       if (!repository || !target || worktreeRemovalMode(target) !== mode) throw new Error('工作树状态已变化，请刷新仓库后重试。');
@@ -1133,7 +1256,15 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       void loadDiff(worktree, selection);
     },
     closeFile: () => { ++diffVersion; set({ selection: null, diff: emptyDiff }); },
-    setView: view => set({ view }),
+    setView: view => {
+      const state = get();
+      if (state.view === view) return;
+      set({ view });
+      if (view !== 'history') return;
+      const worktree = findWorktree(state.repositories, state.activeWorktreeId);
+      const history = useHistory.getState();
+      if (worktree && history.sessions[worktree.id]?.initialized) void history.refresh(worktree, { onlyIfChanged: true });
+    },
     setDraft: draft => set(state => ({ drafts: { ...state.drafts, [state.activeWorktreeId]: draft } })),
     stage: fileId => changeStage(fileId, true),
     unstage: fileId => changeStage(fileId, false),
@@ -1190,34 +1321,19 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       const description = lines.join('\n').trim();
       if (!summary) throw new Error('请输入提交标题。');
       if (getChanges(worktree, 'staged').length === 0) throw new Error('请先暂存需要提交的修改。');
+      if (worktree.source === 'native') return runCommit(worktree, draft, summary, description);
       beginMutation();
       try {
-        let commitId: string;
-        if (worktree.source === 'native') {
-          ({ commitId } = await nativeGit.commit(worktree.path, summary, description));
-        } else {
-          const committed = commitWorktree(worktree, summary, description);
-          commitId = committed.commits[0].id;
-          const demo = demoBranches(worktree);
-          demoBranchStates.set(demo.id, recordDemoBranchCommit(demo.state, committed));
-          replaceWorktree(committed);
-        }
-        set(state => {
-          const currentDraft = state.drafts[worktree.id];
-          return currentDraft?.message === draft.message
-            ? { drafts: { ...state.drafts, [worktree.id]: emptyDraft } } : {};
-        });
-        if (worktree.source === 'native') await refreshAfterMutation(worktree);
-        return commitId;
-      } catch (error) {
-        const message = errorMessage(error);
-        set({ error: message });
-        void loadDiff(worktree, get().selection);
-        throw Object.assign(new Error(message), { cause: error });
+        const committed = commitWorktree(worktree, summary, description);
+        const demo = demoBranches(worktree);
+        demoBranchStates.set(demo.id, recordDemoBranchCommit(demo.state, committed));
+        replaceWorktree(committed);
+        clearCommittedDraft(worktree.id, draft);
+        return committed.commits[0].id;
       } finally { set({ busy: false }); }
     },
     reset: () => {
-      if (get().busy || Object.keys(get().pushes).length) return;
+      if (get().busy || Object.keys(get().repositoryOperations).length) return;
       ++statusVersion;
       ++diffVersion;
       ++branchVersion;

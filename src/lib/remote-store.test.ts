@@ -3,7 +3,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { findWorktree, useWorkbench } from './store';
 import { useHistory } from './history-store';
 import type { NativeRepository } from './native-git';
-import type { GitRemoteResult } from './types';
+import type { GitMergePreview, GitRemoteResult } from './types';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: vi.fn(() => true) }));
 
@@ -121,9 +121,13 @@ describe('远程操作与状态刷新', () => {
       }
 
       const afterPush = useWorkbench.getState();
-      expect(afterPush).toMatchObject({ activeWorktreeId: otherId, busy: true, error: null, drafts: { [otherId]: { message: '另一个仓库的提交' } } });
-      expect(afterPush.pushIssues[sourceId]?.message).toBe(failed ? '连接失败' : undefined);
-      expect(afterPush.pushIssues[otherId]).toBeUndefined();
+      expect(afterPush).toMatchObject({
+        activeWorktreeId: otherId, busy: false, error: null,
+        drafts: { [otherId]: { message: '另一个仓库的提交' } },
+        repositoryOperations: { [`native-repository:${other.commonDir}`]: { kind: 'commit', worktreeId: otherId } },
+      });
+      expect(afterPush.repositoryOperationIssues[sourceId]?.message).toBe(failed ? '连接失败' : undefined);
+      expect(afterPush.repositoryOperationIssues[otherId]).toBeUndefined();
       expect(findWorktree(afterPush.repositories, sourceId)?.remote?.ahead).toBe(failed ? 3 : 0);
       expect(currentWorktree().files[0]?.id).toBe('other.ts');
       other = { ...other, files: [] };
@@ -137,7 +141,7 @@ describe('远程操作与状态刷新', () => {
     }
   });
 
-  it('同仓库关联工作树可查看已读状态，推送结束后原地刷新', async () => {
+  it.each(['push', 'commit'] as const)('%s 期间可查看同仓库的关联工作树，结束后原地刷新', async kind => {
     const linkedPath = '/test/linked';
     const linkedMetadata = { ...metadata, path: linkedPath, name: 'linked', branch: 'linked', isMain: false };
     repository = { ...repository, worktrees: [metadata, linkedMetadata] };
@@ -145,20 +149,28 @@ describe('远程操作与状态刷新', () => {
       ...repository, ...linkedMetadata,
       files: [{ path: 'linked.ts', statusIndex: ' ', statusWorktree: 'M', originalPath: null, conflicted: false }],
     };
-    const push = deferred<GitRemoteResult>();
+    const operation = deferred<void>();
     mockedInvoke.mockImplementation((command, args) => {
       if (command === 'git_open' || command === 'git_status') {
         const target = args as { path?: string; repoPath?: string };
         return Promise.resolve((target.path ?? target.repoPath) === linkedPath ? linked : repository);
       }
-      if (command === 'git_push') return push.promise;
+      if (command === 'git_push') return operation.promise.then(() => ({ warning: null }));
+      if (command === 'git_commit') return operation.promise.then(() => ({ commitId: 'new-commit' }));
       return reply(command);
     });
     const state = useWorkbench.getState();
     await state.openRepository(linkedPath);
     const linkedId = currentWorktree().id;
     await state.openRepository(metadata.path);
-    const pending = state.runRemote('push');
+    if (kind === 'commit') {
+      repository = { ...repository, files: [{
+        path: 'source.ts', statusIndex: 'A', statusWorktree: ' ', originalPath: null, conflicted: false,
+      }] };
+      await state.refresh();
+      state.setDraft({ message: '提交源工作树' });
+    }
+    const pending = kind === 'push' ? state.runRemote('push') : state.commit();
     try {
       mockedInvoke.mockClear();
       state.selectWorktree(linkedId);
@@ -168,12 +180,12 @@ describe('远程操作与状态刷新', () => {
       expect(mockedInvoke).not.toHaveBeenCalledWith('git_stage', expect.anything());
 
       linked = { ...linked, files: [] };
-      push.resolve({ warning: null });
+      operation.resolve();
       await pending;
       await vi.waitFor(() => expect(currentWorktree()).toMatchObject({ id: linkedId, files: [] }));
       expect(mockedInvoke).toHaveBeenCalledWith('git_status', { repoPath: linkedPath });
     } finally {
-      push.resolve({ warning: null });
+      operation.resolve();
       await pending;
     }
   });
@@ -190,7 +202,7 @@ describe('远程操作与状态刷新', () => {
     });
     const refreshing = useWorkbench.getState().refresh({ silent: true });
     const pushing = useWorkbench.getState().runRemote('push');
-    expect(useWorkbench.getState()).toMatchObject({ busy: false, pushes: {
+    expect(useWorkbench.getState()).toMatchObject({ busy: false, repositoryOperations: {
       [`native-repository:${repository.commonDir}`]: { worktreeId: currentWorktree().id, branch: 'main' },
     } });
     await expect(useWorkbench.getState().runRemote('push')).rejects.toThrow('Git 操作正在进行');
@@ -239,6 +251,160 @@ describe('远程操作与状态刷新', () => {
     await expect(useWorkbench.getState().runRemote('push')).rejects.toThrow('首次提交');
     expect(mockedInvoke).not.toHaveBeenCalled();
     await expect(useWorkbench.getState().runRemote('fetch')).resolves.toEqual({ warning: null });
+  });
+});
+
+describe('状态栏同步', () => {
+  const upstreamRef = 'refs/remotes/origin/main';
+  const preview: GitMergePreview = {
+    targetRef: 'refs/heads/main', targetBranch: 'main', targetOid: 'local',
+    sourceRef: upstreamRef, sourceName: 'origin/main', sourceOid: 'remote', incomingCommits: 2,
+    fastForward: false, upToDate: false,
+  };
+
+  function counts(ahead: number, behind: number) {
+    repository = { ...repository, remote: { ...repository.remote, upstreamRef, ahead, behind } };
+  }
+
+  function commands() {
+    return mockedInvoke.mock.calls.map(([name]) => name).filter(name => ['git_fetch', 'git_pull', 'git_push', 'git_merge_preview', 'git_merge'].includes(name));
+  }
+
+  it.each(['git_fetch', 'git_pull', 'git_merge'] as const)('%s 进行中可以切换并提交另一仓库，原同步继续在原工作树执行', async waitingCommand => {
+    const otherPath = '/test/sync-independent';
+    const otherMetadata = { ...metadata, path: otherPath, name: 'independent', branch: 'topic' };
+    const other: NativeRepository = {
+      ...initial, ...otherMetadata, commonDir: `${otherPath}/.git`, worktrees: [otherMetadata],
+      files: [{ path: 'other.ts', statusIndex: 'M', statusWorktree: ' ', originalPath: null, conflicted: false }],
+    };
+    const waiting = deferred<void>();
+    const started = deferred<void>();
+    counts(waitingCommand === 'git_pull' ? 0 : 3, waitingCommand === 'git_fetch' ? 0 : 2);
+    mockedInvoke.mockImplementation(async (command, args) => {
+      if (command === 'git_open' || command === 'git_status') {
+        const request = args as { path?: string; repoPath?: string };
+        return (request.path ?? request.repoPath) === otherPath ? other : repository;
+      }
+      if (command === waitingCommand) { started.resolve(); await waiting.promise; }
+      if (command === 'git_merge_preview') return preview;
+      if (command === 'git_merge') { counts(4, 0); return { outcome: 'merged', commitId: 'merged', warning: null }; }
+      if (command === 'git_push' || command === 'git_pull') counts(0, 0);
+      return reply(command);
+    });
+    const state = useWorkbench.getState();
+    await state.openRepository(otherPath);
+    const otherId = currentWorktree().id;
+    await state.openRepository(metadata.path);
+    const source = currentWorktree();
+    if (waitingCommand === 'git_merge') await useWorkbench.getState().synchronizeWorktree(source);
+    const sync = useWorkbench.getState().synchronizeWorktree(source, waitingCommand === 'git_merge' ? preview : undefined);
+    try {
+      await started.promise;
+      state.selectWorktree(otherId);
+      expect(currentWorktree().id).toBe(otherId);
+      await vi.waitFor(() => expect(useWorkbench.getState().refreshing).toBe(false));
+      state.setDraft({ message: '独立仓库的提交' });
+      await expect(state.commit()).resolves.toBe('new-commit');
+      expect(mockedInvoke).toHaveBeenCalledWith('git_commit', { repoPath: otherPath, summary: '独立仓库的提交', description: '' });
+      waiting.resolve();
+      await expect(sync).resolves.toEqual({ outcome: 'complete', warning: null });
+      expect(currentWorktree().id).toBe(otherId);
+      expect(useWorkbench.getState()).toMatchObject({ busy: false, repositoryOperations: {} });
+      const mutations = mockedInvoke.mock.calls.filter(([name]) => ['git_fetch', 'git_pull', 'git_merge', 'git_push'].includes(name));
+      expect(mutations.every(([, args]) => (args as { repoPath: string }).repoPath === source.path)).toBe(true);
+      expect(findWorktree(useWorkbench.getState().repositories, source.id)?.remote).toMatchObject({ ahead: 0, behind: 0 });
+    } finally {
+      waiting.resolve();
+      await Promise.allSettled([sync]);
+    }
+  });
+
+  it('同仓库关联工作树可以切换查看，共享写锁随后台同步结束释放', async () => {
+    const sibling = { ...metadata, path: '/test/sync-linked', branch: 'linked', isMain: false };
+    counts(3, 0);
+    repository = { ...repository, worktrees: [metadata, sibling] };
+    const siblingRepository = { ...repository, ...sibling };
+    const fetching = deferred<void>();
+    mockedInvoke.mockImplementation(async (command, args) => {
+      if (command === 'git_open' || command === 'git_status') {
+        const request = args as { path?: string; repoPath?: string };
+        return (request.path ?? request.repoPath) === sibling.path ? siblingRepository : repository;
+      }
+      if (command === 'git_fetch') await fetching.promise;
+      if (command === 'git_push') counts(0, 0);
+      return reply(command);
+    });
+    const state = useWorkbench.getState();
+    await state.openRepository(sibling.path);
+    const siblingId = currentWorktree().id;
+    await state.openRepository(metadata.path);
+    const sync = state.synchronizeWorktree(currentWorktree());
+    try {
+      state.selectWorktree(siblingId);
+      expect(currentWorktree().id).toBe(siblingId);
+      expect(useWorkbench.getState().busy).toBe(false);
+      await expect(state.runRemote('push')).rejects.toThrow('Git 操作正在进行');
+      fetching.resolve();
+      await sync;
+      await vi.waitFor(() => expect(useWorkbench.getState().refreshing).toBe(false));
+      expect(currentWorktree().id).toBe(siblingId);
+      expect(useWorkbench.getState().repositoryOperations).toEqual({});
+    } finally {
+      fetching.resolve();
+      await Promise.allSettled([sync]);
+    }
+  });
+
+  it.each([[3, 0, 'git_push'], [0, 2, 'git_pull'], [0, 0, null]] as const)('获取上游后按最新提交数决定操作（领先 %s，落后 %s）', async (ahead, behind, action) => {
+    counts(0, 0);
+    await useWorkbench.getState().openRepository(repository.path);
+    mockedInvoke.mockImplementation(async command => {
+      if (command === 'git_fetch') counts(ahead, behind);
+      if (command === action) counts(0, 0);
+      return reply(command);
+    });
+    await expect(useWorkbench.getState().synchronizeWorktree(currentWorktree())).resolves.toEqual({ outcome: 'complete', warning: null });
+    expect(mockedInvoke).toHaveBeenCalledWith('git_fetch', { repoPath: repository.path, remote: 'origin' });
+    expect(commands()).toEqual(action ? ['git_fetch', action] : ['git_fetch']);
+    expect(currentWorktree().remote).toMatchObject({ ahead: 0, behind: 0 });
+  });
+
+  it.each(['merged', 'conflicts'] as const)('分叉先等待确认，合并结果为 %s 时决定是否推送', async outcome => {
+    counts(3, 2);
+    await useWorkbench.getState().openRepository(repository.path);
+    useWorkbench.getState().setView('history');
+    mockedInvoke.mockImplementation(async command => {
+      if (command === 'git_merge_preview') return preview;
+      if (command === 'git_merge') {
+        if (outcome === 'merged') counts(4, 0);
+        else repository = { ...repository, operation: { kind: 'merge', head: 'local', mergeHeads: ['remote'], source: 'origin/main', message: '合并上游' } };
+        return { outcome, commitId: outcome === 'merged' ? 'merged' : null, warning: null };
+      }
+      if (command === 'git_push') counts(0, 0);
+      return reply(command);
+    });
+    const worktree = currentWorktree();
+    const result = await useWorkbench.getState().synchronizeWorktree(worktree);
+    expect(result).toEqual({ outcome: 'confirm', preview });
+    expect(commands()).toEqual(['git_fetch', 'git_merge_preview']);
+    await expect(useWorkbench.getState().synchronizeWorktree(worktree, preview)).resolves.toEqual({ outcome: outcome === 'merged' ? 'complete' : 'conflicts', warning: null });
+    expect(commands()).toEqual(outcome === 'merged' ? ['git_fetch', 'git_merge_preview', 'git_merge', 'git_push'] : ['git_fetch', 'git_merge_preview', 'git_merge']);
+    if (outcome === 'conflicts') {
+      expect(useWorkbench.getState().view).toBe('changes');
+      expect(currentWorktree().operation?.kind).toBe('merge');
+    }
+  });
+
+  it('确认前上游变化时停止同步', async () => {
+    counts(3, 2);
+    await useWorkbench.getState().openRepository(repository.path);
+    mockedInvoke.mockImplementation(async command => command === 'git_merge_preview' ? preview : reply(command));
+    const worktree = currentWorktree();
+    await useWorkbench.getState().synchronizeWorktree(worktree);
+    repository = { ...repository, remote: { ...repository.remote, upstream: 'origin/other', upstreamBranch: 'other', upstreamRef: 'refs/remotes/origin/other' } };
+    await useWorkbench.getState().refresh();
+    await expect(useWorkbench.getState().synchronizeWorktree(worktree, preview)).rejects.toThrow('工作区状态已变化');
+    expect(commands()).toEqual(['git_fetch', 'git_merge_preview']);
   });
 });
 

@@ -35,7 +35,8 @@ interface HistoryState {
   selectFile: (worktree: Worktree, path: string) => Promise<void>;
   closeFile: (worktree: Worktree) => void;
   loadMore: (worktree: Worktree) => Promise<void>;
-  refresh: (worktree: Worktree) => Promise<void>;
+  /** 切入已有历史时仅在引用变化或上次读取失败后重读列表。 */
+  refresh: (worktree: Worktree, options?: { onlyIfChanged?: boolean }) => Promise<void>;
   checkForUpdates: (worktree: Worktree, isActive?: () => boolean) => Promise<void>;
   /** 移除仓库时清除其工作树历史，已发出的读取也不能重建旧会话。 */
   forgetWorktrees: (worktrees: Worktree[]) => void;
@@ -133,14 +134,24 @@ export const useHistory = create<HistoryState>((set, get) => {
         if (current()) update(worktree, { loadingMore: false, error: errorMessage(error) });
       }
     },
-    async refresh(worktree) {
-      const current = begin(worktree, 'list');
-      begin(worktree, 'probe');
+    async refresh(worktree, { onlyIfChanged = false } = {}) {
       const previous = session(worktree);
-      update(worktree, { loading: true, loadingMore: false, error: null, checkError: null });
+      if (onlyIfChanged && previous.loading) return;
+      const probe = begin(worktree, 'probe');
+      const current = onlyIfChanged ? probe : begin(worktree, 'list');
+      update(worktree, { loading: true, ...(onlyIfChanged ? {} : { loadingMore: false }), error: null, checkError: null });
       try {
         const { oid: snapshot, outgoing } = await historyGit.ref(worktree, previous.reference);
         if (!current()) return;
+        if (onlyIfChanged) {
+          if (previous.initialized && !previous.error && snapshot === previous.snapshot) {
+            update(worktree, { outgoing: outgoing ?? null, loading: false, updated: false });
+            return;
+          }
+          // 确认需要替换快照后再作废旧分页，让引用未变化时正在读取的分页正常完成。
+          begin(worktree, 'list');
+          update(worktree, { loadingMore: false });
+        }
         const page = snapshot ? await historyGit.page(worktree, snapshot, previous.query, null) : { commits: [], nextCursor: null };
         if (!current()) return;
         update(worktree, { snapshot, outgoing: outgoing ?? null, commits: page.commits, nextCursor: page.nextCursor, loading: false, initialized: true, updated: false });

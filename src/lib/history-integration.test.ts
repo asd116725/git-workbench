@@ -59,6 +59,34 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('历史与工作台集成', () => {
+  it('重新切入提交历史时自动读取外部新增的提交，并保留正在阅读的内容', async () => {
+    const { useWorkbench, useHistory, findWorktree } = await launch();
+    await useWorkbench.getState().openRepository(main.path);
+    const worktree = findWorktree(useWorkbench.getState().repositories, `native:${main.path}`)!;
+    useWorkbench.getState().setView('history');
+    await useHistory.getState().ensure(worktree);
+    await useHistory.getState().setQuery(worktree, '历史');
+    await useHistory.getState().selectParent(worktree, 1);
+    const previous = useHistory.getState().sessions[worktree.id];
+    useWorkbench.getState().setView('changes');
+
+    const latest = { ...commit, oid: 'd'.repeat(40), shortHash: 'ddddddd', subject: '外部新增的历史提交', parents: [commit.oid] };
+    const invoke = native.invoke.getMockImplementation()!;
+    native.invoke.mockImplementation(async (command, args) => {
+      if (command === 'git_history_ref') return { oid: latest.oid };
+      if (command === 'git_history' && args.snapshot === latest.oid && args.query === '历史') {
+        return { commits: [latest, commit], nextCursor: null };
+      }
+      return invoke(command, args);
+    });
+
+    useWorkbench.getState().setView('history');
+    await vi.waitFor(() => expect(useHistory.getState().sessions[worktree.id].commits.map(item => item.oid)).toEqual([latest.oid, commit.oid]));
+    const refreshed = useHistory.getState().sessions[worktree.id];
+    expect(refreshed).toMatchObject({ query: '历史', selectedOid: commit.oid, parentIndex: 1, selectedPath: 'history.ts', updated: false });
+    expect(refreshed.diff).toBe(previous.diff);
+  });
+
   it('切换本地更改和历史，保留文件选择、提交草稿以及历史阅读状态', async () => {
     const { useWorkbench, useHistory, findWorktree } = await launch();
     await useWorkbench.getState().openRepository(main.path);
@@ -76,8 +104,11 @@ describe('历史与工作台集成', () => {
     expect(useWorkbench.getState().drafts).toBe(localDrafts);
     useWorkbench.getState().setView('history');
     await useHistory.getState().ensure(worktree);
-    expect(useHistory.getState().sessions[worktree.id]).toBe(history);
-    expect(history).toMatchObject({ query: '历史', selectedOid: commit.oid, parentIndex: 1, selectedPath: 'history.ts' });
+    await vi.waitFor(() => expect(useHistory.getState().sessions[worktree.id].loading).toBe(false));
+    const reopened = useHistory.getState().sessions[worktree.id];
+    expect(reopened).toMatchObject({ query: '历史', selectedOid: commit.oid, parentIndex: 1, selectedPath: 'history.ts' });
+    expect(reopened.commits).toBe(history.commits);
+    expect(reopened.diff).toBe(history.diff);
     expect(useWorkbench.getState().busy).toBe(false);
   });
 

@@ -10,7 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useDisplayNames } from '../lib/display-names';
 import { mergeStartBlockReason } from '../lib/merge-view';
 import { remoteBlockReason, remoteCheckFor, remoteIntegration } from '../lib/remote-view';
-import { isActiveWorktreeBusy, pushForWorktree, useWorkbench } from '../lib/store';
+import { isActiveWorktreeBusy, repositoryOperationForWorktree, useWorkbench } from '../lib/store';
 import type { GitRemoteAction, Worktree } from '../lib/types';
 import type { MergeSource } from './MergeBranchDialog';
 
@@ -46,7 +46,7 @@ export function RemoteActions({ worktree }: { worktree: Worktree }) {
   useI18n();
   const state = useWorkbench();
   const { busy, refreshing, remoteOperation, remoteCheck, runRemote } = state;
-  const push = pushForWorktree(state, worktree.id);
+  const operation = repositoryOperationForWorktree(state, worktree.id);
   const [choosingRemote, setChoosingRemote] = useState(false);
   const [selectedRemote, setSelectedRemote] = useState('');
   const remote = worktree.remote;
@@ -55,7 +55,7 @@ export function RemoteActions({ worktree }: { worktree: Worktree }) {
   /** 残缺的上游配置仍由推送流程报错，不能当作首次发布。 */
   const needsPublish = Boolean(remote && !remote.upstream && !remote.upstreamRemote);
   const pushBlocked = remoteBlockReason(worktree, 'push');
-  const locked = busy || refreshing || Boolean(push);
+  const locked = busy || refreshing || Boolean(operation);
 
   async function execute(action: GitRemoteAction, target?: string) {
     const sourceLabel = actions.find(item => item.action === action)!.label;
@@ -91,7 +91,7 @@ export function RemoteActions({ worktree }: { worktree: Worktree }) {
       const publishing = action === 'push' && needsPublish;
       const label = publishing ? t("发布分支") : t(sourceLabel);
       const progressLabel = publishing ? t("发布中…") : t("{value1}中", { value1: label });
-      const running = action === 'push' ? push?.worktreeId === worktree.id : remoteOperation === action;
+      const running = action === 'push' ? operation?.kind === 'push' && operation.worktreeId === worktree.id : remoteOperation === action;
       /** 推送目标可能不同于拉取上游，由原生命令核验实际目标。 */
       const blocked = remoteBlockReason(worktree, action) ?? (action === 'pull' && integration?.fresh && integration.ahead > 0
         ? '当前分支与远端已分叉，请先合并。' : null);

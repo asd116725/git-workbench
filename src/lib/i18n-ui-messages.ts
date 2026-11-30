@@ -1,11 +1,40 @@
 /** 应用界面文案；分支、路径、提交信息与文件内容始终保留原文。 */
 export const uiMessages: Record<string, { en: string; 'zh-TW': string }> = {
+  "同步更改": {"en": "Synchronize changes", "zh-TW": "同步變更"},
+  "同步更改，{incoming}，{outgoing}": {"en": "Synchronize changes, {incoming}, {outgoing}", "zh-TW": "同步變更，{incoming}，{outgoing}"},
+  "同步中…": {"en": "Synchronizing…", "zh-TW": "同步中…"},
+  "同步等待确认合并": {"en": "Sync is waiting for merge confirmation", "zh-TW": "同步等待確認合併"},
+  "同步期间只读": {"en": "Read-only during sync", "zh-TW": "同步期間唯讀"},
+  "同步完成后读取文件状态。": {"en": "File status will load after sync finishes.", "zh-TW": "同步完成後會讀取檔案狀態。"},
+  "同仓库正在同步，当前工作树可以查看。同步完成后会刷新。": {
+    "en": "A sync is running in this repository. You can view this worktree. It will refresh when sync finishes.",
+    "zh-TW": "同一儲存庫正在同步，目前的工作樹可供檢視。同步完成後會重新整理。"
+  },
+  "同步完成": {"en": "Sync complete", "zh-TW": "同步完成"},
+  "同步完成，请检查警告": {"en": "Sync complete with warnings", "zh-TW": "同步完成，請檢查警告"},
+  "同步已暂停": {"en": "Sync paused", "zh-TW": "同步已暫停"},
+  "同步失败": {"en": "Sync failed", "zh-TW": "同步失敗"},
+  "合并上游并推送": {"en": "Merge upstream and push", "zh-TW": "合併上游並推送"},
+  "合并并推送": {"en": "Merge and push", "zh-TW": "合併並推送"},
+  "拉取 {count} 个提交": {"en": "Pull {count} commits", "zh-TW": "拉取 {count} 個提交"},
+  "推送 {count} 个提交": {"en": "Push {count} commits", "zh-TW": "推送 {count} 個提交"},
+  "先合并远端的 {count} 个提交，合并成功后推送当前分支。": {"en": "Merge {count} remote commits, then push the current branch.", "zh-TW": "先合併遠端的 {count} 個提交，合併成功後推送目前分支。"},
+  "有冲突时暂停同步，进入冲突处理。": {"en": "If conflicts arise, sync pauses for conflict resolution.", "zh-TW": "發生衝突時暫停同步，進入衝突處理。"},
   "推送中": {"en": "Pushing", "zh-TW": "推送中"},
   "推送期间只读": {"en": "Read-only during push", "zh-TW": "推送期間唯讀"},
   "推送完成后读取文件状态。": {"en": "File status will load after the push finishes.", "zh-TW": "推送完成後讀取檔案狀態。"},
   "同仓库正在推送，当前工作树可以查看。推送完成后会刷新。": {
     "en": "A push is running in this repository. You can view this worktree. It will refresh when the push finishes.",
     "zh-TW": "同一儲存庫正在推送，目前的工作樹可供檢視。推送完成後會重新整理。"
+  },
+  "提交中": {"en": "Committing", "zh-TW": "提交中"},
+  "提交期间只读": {"en": "Read-only during commit", "zh-TW": "提交期間唯讀"},
+  "正在提交并运行 Git 检查…": {"en": "Committing and running Git checks…", "zh-TW": "正在提交並執行 Git 檢查…"},
+  "提交已完成，正在刷新…": {"en": "Commit complete. Refreshing…", "zh-TW": "提交已完成，正在重新整理…"},
+  "提交完成后读取文件状态。": {"en": "File status will load after the commit finishes.", "zh-TW": "提交完成後讀取檔案狀態。"},
+  "同仓库正在提交，当前工作树可以查看。提交完成后会刷新。": {
+    "en": "A commit is running in this repository. You can view this worktree. It will refresh when the commit finishes.",
+    "zh-TW": "同一儲存庫正在提交，目前的工作樹可供檢視。提交完成後會重新整理。"
   },
   "终端": {"en": "Terminal", "zh-TW": "終端機"},
   "终端主题": {"en": "Terminal theme", "zh-TW": "終端機主題"},
