@@ -35,7 +35,7 @@ pub struct GitMergeResult {
     pub warning: Option<String>,
 }
 
-fn git_path(repo: &Path, name: &str) -> GitResult<PathBuf> {
+pub(super) fn git_path(repo: &Path, name: &str) -> GitResult<PathBuf> {
     Ok(PathBuf::from(git_line(
         repo,
         &["rev-parse", "--path-format=absolute", "--git-path", name],

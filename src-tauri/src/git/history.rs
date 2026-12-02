@@ -148,7 +148,7 @@ fn history_reference(repo_path: &str, reference: Option<&str>) -> GitResult<Hist
 
 /// 后续请求只能使用完整对象 ID，避免分支移动或删除改变正在浏览的历史。
 fn validate_commit(repo: &Path, oid: &str) -> GitResult<()> {
-    if !matches!(oid.len(), 40 | 64) || !oid.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    if !is_full_oid(oid) {
         return Err("历史提交必须使用完整的 Git 对象 ID。".into());
     }
     if git_line(repo, &["cat-file", "-t", oid])? != "commit" {
@@ -473,7 +473,12 @@ fn historical_diff(repo: &Path, oid: &str, parent_index: usize, path: &str) -> G
             },
         ));
     }
-    Ok(diff)
+    Ok(diff.with_blame(
+        parent
+            .as_deref()
+            .map(|oid| GitBlameSource::new(Some(oid), old_path, false)),
+        Some(GitBlameSource::new(Some(&record.summary.oid), path, false)),
+    ))
 }
 
 /// 读取历史快照及待推送集合，引用固定后不再持有公共仓库锁。

@@ -816,6 +816,22 @@ describe('自动刷新保留阅读与编辑状态', () => {
     expect(useWorkbench.getState().diff).toBe(diff);
   });
 
+  it('正文相同时仍随基准提交更新行归属来源', async () => {
+    let revision = 'a'.repeat(40);
+    mockedInvoke.mockImplementation(async command => {
+      if (command === 'git_diff') {
+        return { ...textDiff, blame: { original: null, modified: { revision, path: 'first.ts', useContents: true } } };
+      }
+      return baseRepository;
+    });
+    await useWorkbench.getState().openRepository('/test/repository');
+    await vi.waitFor(() => expect(useWorkbench.getState().diff.file?.blame?.modified?.revision).toBe(revision));
+    revision = 'b'.repeat(40);
+    await useWorkbench.getState().refresh({ silent: true });
+    expect(useWorkbench.getState().diff.file?.working).toBe(textDiff.modified);
+    expect(useWorkbench.getState().diff.file?.blame?.modified?.revision).toBe(revision);
+  });
+
   it('静默读取失败保留上次正文，后续成功消除更新错误', async () => {
     await useWorkbench.getState().openRepository('/test/repository');
     const diff = useWorkbench.getState().diff;

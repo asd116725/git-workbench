@@ -12,6 +12,7 @@ export function historyFileSnapshot(file: HistoryChangedFile, content?: HistoryD
     language: fileLanguage(file.path),
     head: content?.original ?? null, index: content?.modified ?? null, working: null,
     imagePreview: content?.imagePreview,
+    blame: content?.blame,
     git: { statusIndex: file.status, statusWorktree: ' ', originalPath: file.oldPath, conflicted: false },
   };
 }

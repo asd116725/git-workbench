@@ -376,11 +376,17 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       const result = await nativeGit.diff(worktree.path, file.path, selection.area);
       if (version !== diffVersion) return;
       const snapshot = selection.area === 'staged'
-        ? { ...file, head: result.original, index: result.modified, imagePreview: result.imagePreview, conflictPreview: result.conflictPreview }
-        : { ...file, index: result.original, working: result.modified, imagePreview: result.imagePreview, conflictPreview: result.conflictPreview };
+        ? { ...file, head: result.original, index: result.modified, imagePreview: result.imagePreview, conflictPreview: result.conflictPreview, blame: result.blame }
+        : { ...file, index: result.original, working: result.modified, imagePreview: result.imagePreview, conflictPreview: result.conflictPreview, blame: result.blame };
       const before = previous.file;
       const unchanged = keepVisible && before && !previous.error && previous.notice === result.notice
         && before.head === snapshot.head && before.index === snapshot.index && before.working === snapshot.working
+        && (['original', 'modified'] as const).every(side => {
+          const oldSource = before.blame?.[side];
+          const newSource = snapshot.blame?.[side];
+          return oldSource?.revision === newSource?.revision && oldSource?.path === newSource?.path
+            && oldSource?.useContents === newSource?.useContents;
+        })
         && before.imagePreview?.original === snapshot.imagePreview?.original
         && before.imagePreview?.modified === snapshot.imagePreview?.modified
         && before.conflictPreview?.markerSize === snapshot.conflictPreview?.markerSize

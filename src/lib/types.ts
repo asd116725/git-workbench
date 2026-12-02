@@ -32,6 +32,21 @@ export interface ConflictPreview {
   markerSize: number;
 }
 
+/** 对应 Diff 一侧的固定版本；暂存区和工作区使用当时读取的正文。 */
+export interface GitBlameSource {
+  revision: string | null;
+  path: string;
+  useContents: boolean;
+}
+
+/** Git 时间戳为 Unix 秒，标题与作者保留仓库原文。 */
+export interface GitLineCommit {
+  oid: string;
+  authorName: string;
+  authoredAt: number;
+  subject: string;
+}
+
 /** 本地和历史共用差异协议；SVG 可以同时提供源码与图片。 */
 export interface GitDiffContent {
   original: string | null;
@@ -39,6 +54,7 @@ export interface GitDiffContent {
   notice: string | null;
   imagePreview?: ImagePreview;
   conflictPreview?: ConflictPreview;
+  blame?: { original: GitBlameSource | null; modified: GitBlameSource | null };
 }
 
 /** null 表示该版本不存在；原生列表未加载正文时也为 null，不能据此推导 Git 状态。 */
@@ -51,6 +67,7 @@ export interface FileSnapshot {
   working: string | null;
   imagePreview?: ImagePreview;
   conflictPreview?: ConflictPreview;
+  blame?: GitDiffContent['blame'];
   git?: GitFileStatus;
 }
 

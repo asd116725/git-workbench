@@ -19,6 +19,8 @@ type RepositoryLocks = Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>;
 static REPOSITORY_LOCKS: OnceLock<RepositoryLocks> = OnceLock::new();
 
 pub mod ai_commit;
+pub mod blame;
+use blame::{GitBlame, GitBlameSource};
 mod navigation;
 use navigation::{GitBranch, GitWorktreeInfo, branches, checkout, common_directory, worktrees};
 pub mod branch_management;
@@ -81,6 +83,8 @@ pub struct GitDiff {
     image_preview: Option<ImagePreview>,
     #[serde(skip_serializing_if = "Option::is_none")]
     conflict_preview: Option<conflict::ConflictPreview>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blame: Option<GitBlame>,
 }
 
 /// 两侧数据来自同一次差异读取；缺少一侧时只展示可预览的版本。
@@ -104,6 +108,7 @@ impl GitDiff {
             notice: Some(message.into()),
             image_preview: None,
             conflict_preview: None,
+            blame: None,
         }
     }
 
@@ -121,7 +126,30 @@ impl GitDiff {
             notice: None,
             image_preview,
             conflict_preview: None,
+            blame: None,
         }
+    }
+
+    fn with_blame(
+        mut self,
+        original: Option<GitBlameSource>,
+        modified: Option<GitBlameSource>,
+    ) -> Self {
+        // Monaco 会把单独的 CR 识别为换行，Git 只按 LF 计算行号。
+        let has_lines = |text: Option<&str>| {
+            text.is_some_and(|text| {
+                !text.is_empty()
+                    && text
+                        .match_indices('\r')
+                        .all(|(index, _)| text.as_bytes().get(index + 1) == Some(&b'\n'))
+            })
+        };
+        let original = original.filter(|_| has_lines(self.original.as_deref()));
+        let modified = modified.filter(|_| has_lines(self.modified.as_deref()));
+        if original.is_some() || modified.is_some() {
+            self.blame = Some(GitBlame { original, modified });
+        }
+        self
     }
 }
 
@@ -212,6 +240,18 @@ fn has_head(repo: &Path) -> GitResult<bool> {
     Ok(run_git(repo, &["rev-parse", "--verify", "HEAD"])?
         .status
         .success())
+}
+
+fn head_oid(repo: &Path) -> GitResult<Option<String>> {
+    let head = run_git(repo, &["rev-parse", "--verify", "--quiet", "HEAD"])?;
+    if !head.status.success() && head.stderr.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(utf8(checked(head)?)?.trim_end_matches('\n').into()))
+}
+
+fn is_full_oid(oid: &str) -> bool {
+    matches!(oid.len(), 40 | 64) && oid.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 /// porcelain -z 的重命名记录先返回新路径，再返回原路径；路径不能按行分割。
@@ -322,14 +362,6 @@ fn validate_relative_path(path: &str) -> GitResult<()> {
     Ok(())
 }
 
-fn selected_change(repo: &Path, path: &str) -> GitResult<GitChange> {
-    validate_relative_path(path)?;
-    changes(repo)?
-        .into_iter()
-        .find(|file| file.path == path)
-        .ok_or_else(|| "该文件已不在变更列表中，请刷新后重试。".into())
-}
-
 fn text_content(bytes: Vec<u8>) -> Result<DiffContent, &'static str> {
     if bytes.contains(&0) {
         return Err("二进制文件暂不支持文本 Diff，可直接暂存和提交。");
@@ -429,26 +461,35 @@ fn working_content(repo: &Path, path: &str) -> GitResult<FileContent> {
 }
 
 fn diff(repo: &Path, path: &str, area: ChangeArea) -> GitResult<GitDiff> {
-    let file = selected_change(repo, path)?;
+    validate_relative_path(path)?;
+    let files = changes(repo)?;
+    let file = files
+        .iter()
+        .find(|file| file.path == path)
+        .ok_or("该文件已不在变更列表中，请刷新后重试。")?;
     let notice = |message: &str| Ok(GitDiff::notice(message));
     if file.conflicted {
         return conflict::diff(repo, path);
     }
-    // 子模块提交对象通常只存在于子模块对象库，不能交给父仓库 cat-file 读取。
-    let index_entry = git(repo, &["ls-files", "--stage", "-z", "--", path])?;
-    let head_entry = if matches!(area, ChangeArea::Staged) && has_head(repo)? {
-        git(
-            repo,
-            &[
-                "ls-tree",
-                "-z",
-                "HEAD",
-                "--",
-                file.original_path.as_deref().unwrap_or(path),
-            ],
-        )?
+    let index_path = if matches!(area, ChangeArea::Unstaged)
+        && matches!(file.status_worktree.as_str(), "R" | "C")
+    {
+        file.original_path.as_deref().unwrap_or(path)
     } else {
-        Vec::new()
+        path
+    };
+    // 同一文件先暂存重命名再在工作区重命名时，Git 用两条状态记录表示。
+    let head_path = files
+        .iter()
+        .find(|file| file.path == index_path && matches!(file.status_index.as_str(), "R" | "C"))
+        .and_then(|file| file.original_path.as_deref())
+        .unwrap_or(index_path);
+    let head = head_oid(repo)?;
+    // 子模块提交对象通常只存在于子模块对象库，不能交给父仓库 cat-file 读取。
+    let index_entry = git(repo, &["ls-files", "--stage", "-z", "--", index_path])?;
+    let head_entry = match (area, head.as_deref()) {
+        (ChangeArea::Staged, Some(oid)) => git(repo, &["ls-tree", "-z", oid, "--", head_path])?,
+        _ => Vec::new(),
     };
     if index_entry.starts_with(b"160000 ") || head_entry.starts_with(b"160000 ") {
         return notice("子模块变更暂不支持文本 Diff，可直接暂存和提交。");
@@ -458,17 +499,15 @@ fn diff(repo: &Path, path: &str, area: ChangeArea) -> GitResult<GitDiff> {
             if matches!(file.status_index.as_str(), " " | "?") {
                 return Err("该文件没有已暂存变更，请刷新后重试。".into());
             }
-            let old_path = if matches!(file.status_index.as_str(), "R" | "C") {
-                file.original_path.as_deref().unwrap_or(path)
-            } else {
-                path
-            };
             let original = if file.status_index == "A" {
                 None
             } else {
-                let image = ImageFormat::from_path(old_path)
+                let oid = head
+                    .as_deref()
+                    .ok_or("尚无提交，无法读取暂存变更的原始版本。")?;
+                let image = ImageFormat::from_path(head_path)
                     .filter(|_| !head_entry.starts_with(b"120000 "));
-                Some(blob_content(repo, &format!("HEAD:{old_path}"), image)?)
+                Some(blob_content(repo, &format!("{oid}:{head_path}"), image)?)
             };
             let modified = if file.status_index == "D" {
                 None
@@ -483,17 +522,12 @@ fn diff(repo: &Path, path: &str, area: ChangeArea) -> GitResult<GitDiff> {
             if file.status_worktree == " " {
                 return Err("该文件没有未暂存变更，请刷新后重试。".into());
             }
-            let old_path = if matches!(file.status_worktree.as_str(), "R" | "C") {
-                file.original_path.as_deref().unwrap_or(path)
-            } else {
-                path
-            };
             let original = if file.status_worktree == "?" || file.status_index == "D" {
                 None
             } else {
-                let image = ImageFormat::from_path(old_path)
+                let image = ImageFormat::from_path(index_path)
                     .filter(|_| !index_entry.starts_with(b"120000 "));
-                Some(blob_content(repo, &format!(":{old_path}"), image)?)
+                Some(blob_content(repo, &format!(":{index_path}"), image)?)
             };
             let modified = if file.status_worktree == "D" {
                 None
@@ -533,7 +567,20 @@ fn diff(repo: &Path, path: &str, area: ChangeArea) -> GitResult<GitDiff> {
             ));
         }
     }
-    Ok(diff)
+    // 重新创建的未跟踪文件可能与先前被暂存删除或重命名的文件同名。
+    let modified_revision = if matches!(area, ChangeArea::Unstaged) && file.status_worktree == "?" {
+        None
+    } else {
+        head.as_deref()
+    };
+    Ok(diff.with_blame(
+        Some(GitBlameSource::new(
+            head.as_deref(),
+            head_path,
+            matches!(area, ChangeArea::Unstaged),
+        )),
+        Some(GitBlameSource::new(modified_revision, head_path, true)),
+    ))
 }
 
 /// 在独立索引中完成整批操作，成功后原子替换；Git 的标准锁阻止其他进程同时写索引。
@@ -953,3 +1000,7 @@ pub async fn git_checkout(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "git/blame/tests.rs"]
+mod blame_tests;

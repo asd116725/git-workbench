@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { ChangeArea, FileSnapshot, GitDiffContent, GitDiscardPreview, GitBranch, GitBranchSync, GitCheckoutResult, GitCreateBranchResult, GitDeleteBranchPreview, GitDeleteBranchResult, GitFileStatus, GitMergePreview, GitMergeResult, GitOperation, GitRemoteResult, GitRemoteStatus, Repository, Worktree } from './types';
+import type { ChangeArea, FileSnapshot, GitBlameSource, GitDiffContent, GitDiscardPreview, GitBranch, GitBranchSync, GitCheckoutResult, GitCreateBranchResult, GitDeleteBranchPreview, GitDeleteBranchResult, GitFileStatus, GitLineCommit, GitMergePreview, GitMergeResult, GitOperation, GitRemoteResult, GitRemoteStatus, Repository, Worktree } from './types';
 
 /** 原生仓库 ID 以公共 Git 目录为后缀，可独立于各工作目录定位共享元数据。 */
 export const nativeRepositoryIdPrefix = 'native-repository:';
@@ -143,6 +143,9 @@ export const nativeGit = {
   continueMerge: (repoPath: string, expectedHead: string, expectedMergeHeads: string[], message: string) => invoke<GitMergeResult>('git_merge_continue', { repoPath, expectedHead, expectedMergeHeads, message }),
   abortMerge: (repoPath: string, expectedHead: string, expectedMergeHeads: string[]) => invoke<GitMergeResult>('git_merge_abort', { repoPath, expectedHead, expectedMergeHeads }),
   diff: (repoPath: string, path: string, area: ChangeArea) => invoke<GitDiffContent>('git_diff', { repoPath, path, area }),
+  /** null 表示该行仍在本地，Git 查询失败通过异常返回。 */
+  blameLine: (repoPath: string, source: GitBlameSource, lineNumber: number, contents: string | null) =>
+    invoke<GitLineCommit | null>('git_blame_line', { repoPath, source, lineNumber, contents }),
   stage: (repoPath: string, paths: string[]) => invoke<void>('git_stage', { repoPath, paths }),
   unstage: (repoPath: string, paths: string[]) => invoke<void>('git_unstage', { repoPath, paths }),
   previewDiscard: (repoPath: string, paths: string[]) => invoke<GitDiscardPreview>('git_discard_preview', { repoPath, paths }),

@@ -19,6 +19,7 @@ pub fn run() {
             git::git_status,
             git::git_remove_worktree,
             git::git_diff,
+            git::blame::git_blame_line,
             git::git_stage,
             git::git_unstage,
             git::discard::git_discard_preview,

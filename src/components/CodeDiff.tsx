@@ -10,6 +10,7 @@ import { getEditorLanguage } from '../lib/syntax-highlighter';
 import { createDiffContentUpdater } from '../lib/diff-content';
 import { FileIcon } from './FileIcon';
 import { ConflictContent } from './ConflictContent';
+import { attachDiffBlame } from './code-diff-blame';
 import './code-diff.css';
 
 /** 差异面板只负责展示与选择，暂存操作交给仓库业务层。 */
@@ -17,6 +18,7 @@ export interface CodeDiffProps {
   file: FileSnapshot | null;
   area: ChangeArea;
   worktreeId: string;
+  repoPath?: string;
   mode: 'split' | 'inline';
   fontSize: number;
   onModeChange: (mode: 'split' | 'inline') => void;
@@ -119,6 +121,7 @@ function ActiveCodeDiff({
   file,
   area,
   worktreeId,
+  repoPath,
   mode,
   fontSize,
   onModeChange,
@@ -236,6 +239,13 @@ function ActiveCodeDiff({
   useLayoutEffect(() => {
     contentUpdaterRef.current!.update(diff.original, diff.modified);
   }, [diff.original, diff.modified, language, originalModelPath, modifiedModelPath]);
+
+  useLayoutEffect(() => {
+    if (!repoPath || !file.blame || file.conflictPreview) return;
+    return attachDiffBlame(editorRef.current!, repoPath, file.blame,
+      { original: diff.original, modified: diff.modified }, mode);
+  }, [repoPath, file.blame, file.conflictPreview, diff.original, diff.modified, mode,
+    language, originalModelPath, modifiedModelPath]);
 
   /** 使用业务层的补丁块索引导航，保证“暂存此块”操作与当前选择一致。 */
   function navigateHunk(direction: -1 | 1) {

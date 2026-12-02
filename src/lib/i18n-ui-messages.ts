@@ -1,5 +1,6 @@
 /** 应用界面文案；分支、路径、提交信息与文件内容始终保留原文。 */
 export const uiMessages: Record<string, { en: string; 'zh-TW': string }> = {
+  "尚未提交": {"en": "Not committed yet", "zh-TW": "尚未提交"},
   "同步更改": {"en": "Synchronize changes", "zh-TW": "同步變更"},
   "同步更改，{incoming}，{outgoing}": {"en": "Synchronize changes, {incoming}, {outgoing}", "zh-TW": "同步變更，{incoming}，{outgoing}"},
   "同步中…": {"en": "Synchronizing…", "zh-TW": "同步中…"},
