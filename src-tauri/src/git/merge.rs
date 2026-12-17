@@ -7,6 +7,9 @@ pub struct GitOperation {
     pub kind: &'static str,
     pub head: String,
     pub merge_heads: Vec<String>,
+    /// 仅单次撤销可直接继续或中止，不能代为推进外部工具启动的多步序列。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revert_head: Option<String>,
     pub message: String,
     pub source: Option<String>,
 }
@@ -80,6 +83,13 @@ pub(super) fn operation(repo: &Path) -> GitResult<Option<GitOperation>> {
         return Ok(None);
     };
     let message = read_optional(&git_dir.join("MERGE_MSG"))?;
+    let revert_head =
+        if kind == "revert" && merge_heads.is_empty() && !git_dir.join("sequencer").exists() {
+            let oid = read_optional(&git_dir.join("REVERT_HEAD"))?;
+            is_full_oid(oid.trim()).then(|| oid.trim().to_owned())
+        } else {
+            None
+        };
     let source = if kind == "merge" && merge_heads.len() == 1 {
         merge_source(&message)
     } else {
@@ -93,6 +103,7 @@ pub(super) fn operation(repo: &Path) -> GitResult<Option<GitOperation>> {
             String::new()
         },
         merge_heads,
+        revert_head,
         message: if message.is_empty() {
             message
         } else {
@@ -119,7 +130,7 @@ fn merge_source(message: &str) -> Option<String> {
     (!source.chars().any(char::is_whitespace)).then(|| source.to_owned())
 }
 
-fn is_ancestor(repo: &Path, ancestor: &str, descendant: &str) -> GitResult<bool> {
+pub(super) fn is_ancestor(repo: &Path, ancestor: &str, descendant: &str) -> GitResult<bool> {
     let output = run_git(repo, &["merge-base", "--is-ancestor", ancestor, descendant])?;
     match output.status.code() {
         Some(0) => Ok(true),

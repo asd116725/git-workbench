@@ -205,7 +205,9 @@ Example commit `739ac6d` is selected with its **Unpushed** badge and the histori
 2. Select a commit, then a file in its changed-file tree.
 3. Read the historical diff; for a merge commit, choose a parent to change the comparison.
 
-History is read-only and uses content stored in Git, not the current working files. It does not offer revert, cherry-pick, or history rewriting. Use **Load more** to browse older commits.
+Historical files and diffs are read-only snapshots from Git. Use **Load more** to browse older commits.
+
+To undo a change, right-click the commit on the checked-out branch and choose **Revert commit…**. Check the branch, hash, and original changes. For a merge, choose the parent to keep as the mainline. Confirm to create a new local commit that reverses those changes and preserves the original history. [Revert requirements and conflict recovery →](user-manual.md#revert-a-commit-1210)
 
 <a id="search-filter-history"></a>
 

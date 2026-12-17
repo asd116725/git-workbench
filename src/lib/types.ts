@@ -190,6 +190,8 @@ export interface GitOperation {
   kind: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'am';
   head: string;
   mergeHeads: string[];
+  /** 仅可安全继续或中止的单次撤销提供目标，批量操作仍由原工具管理。 */
+  revertHead?: string | null;
   message: string;
   source: string | null;
 }
@@ -210,6 +212,22 @@ export interface GitMergePreview {
 /** 冲突和等待提交属于可恢复状态；hook 警告不覆盖已经完成的合并结果。 */
 export interface GitMergeResult {
   outcome: 'upToDate' | 'fastForward' | 'merged' | 'conflicts' | 'pending' | 'aborted';
+  commitId: string | null;
+  warning: string | null;
+}
+
+/** targetOid 固定当前分支的 HEAD，oid 是要抵消的历史提交。 */
+export interface GitRevertPreview {
+  targetRef: string;
+  targetBranch: string;
+  targetOid: string;
+  oid: string;
+  parents: string[];
+}
+
+/** 冲突和挂起状态需要在本地更改中继续处理；空结果不创建提交。 */
+export interface GitRevertResult {
+  outcome: 'reverted' | 'conflicts' | 'pending' | 'aborted' | 'empty';
   commitId: string | null;
   warning: string | null;
 }

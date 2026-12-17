@@ -6,6 +6,16 @@ Versions use `major.minor.patch`, with a `v` prefix for Git tags. The `0.1.x` se
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-12-17
+
+**English** | [简体中文](https://github.com/asd116725/git-workbench/blob/v1.21.0/CHANGELOG.zh-CN.md#1210---2026-12-17)
+
+- Right-click a commit in History to revert it on the current branch, even if it has already been pushed. Git creates a new local commit and keeps the original history. You decide when to push.
+- Review the original changes before confirming. For a merge commit, choose which parent to keep as the mainline and see the changes relative to that parent.
+- If a single-commit revert encounters conflicts, resolve them in your editor and stage the files in **Local changes**. Continue or abort the revert in the app.
+
+The macOS Apple Silicon (arm64) installer uses ad-hoc signing and has not been notarized by Apple. See the [installation guide](https://github.com/asd116725/git-workbench/blob/v1.21.0/docs/installation.md).
+
 ## [1.20.0] - 2026-12-02
 
 **English** | [简体中文](https://github.com/asd116725/git-workbench/blob/v1.20.0/CHANGELOG.zh-CN.md#1200---2026-12-02)

@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { ChangeArea, FileSnapshot, GitBlameSource, GitDiffContent, GitDiscardPreview, GitBranch, GitBranchSync, GitCheckoutResult, GitCreateBranchResult, GitDeleteBranchPreview, GitDeleteBranchResult, GitFileStatus, GitLineCommit, GitMergePreview, GitMergeResult, GitOperation, GitRemoteResult, GitRemoteStatus, Repository, Worktree } from './types';
+import type { ChangeArea, FileSnapshot, GitBlameSource, GitDiffContent, GitDiscardPreview, GitBranch, GitBranchSync, GitCheckoutResult, GitCreateBranchResult, GitDeleteBranchPreview, GitDeleteBranchResult, GitFileStatus, GitLineCommit, GitMergePreview, GitMergeResult, GitOperation, GitRemoteResult, GitRemoteStatus, GitRevertPreview, GitRevertResult, Repository, Worktree } from './types';
 
 /** 原生仓库 ID 以公共 Git 目录为后缀，可独立于各工作目录定位共享元数据。 */
 export const nativeRepositoryIdPrefix = 'native-repository:';
@@ -142,6 +142,14 @@ export const nativeGit = {
   merge: (repoPath: string, preview: GitMergePreview, noFf: boolean) => invoke<GitMergeResult>('git_merge', { repoPath, preview, noFf }),
   continueMerge: (repoPath: string, expectedHead: string, expectedMergeHeads: string[], message: string) => invoke<GitMergeResult>('git_merge_continue', { repoPath, expectedHead, expectedMergeHeads, message }),
   abortMerge: (repoPath: string, expectedHead: string, expectedMergeHeads: string[]) => invoke<GitMergeResult>('git_merge_abort', { repoPath, expectedHead, expectedMergeHeads }),
+  previewRevert: (repoPath: string, oid: string) => invoke<GitRevertPreview>('git_revert_preview', { repoPath, oid }),
+  /** 与历史比较的父提交下标一致，从零开始，原生层转换为 Git 的主线编号。 */
+  revertCommit: (repoPath: string, preview: GitRevertPreview, parentIndex: number) =>
+    invoke<GitRevertResult>('git_revert', { repoPath, preview, parentIndex }),
+  continueRevert: (repoPath: string, expectedHead: string, expectedRevertHead: string, expectedRef: string) =>
+    invoke<GitRevertResult>('git_revert_continue', { repoPath, expectedHead, expectedRevertHead, expectedRef }),
+  abortRevert: (repoPath: string, expectedHead: string, expectedRevertHead: string, expectedRef: string) =>
+    invoke<GitRevertResult>('git_revert_abort', { repoPath, expectedHead, expectedRevertHead, expectedRef }),
   diff: (repoPath: string, path: string, area: ChangeArea) => invoke<GitDiffContent>('git_diff', { repoPath, path, area }),
   /** null 表示该行仍在本地，Git 查询失败通过异常返回。 */
   blameLine: (repoPath: string, source: GitBlameSource, lineNumber: number, contents: string | null) =>

@@ -4,11 +4,58 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { isActiveWorktreeBusy, useWorkbench } from '../lib/store';
+import { isActiveWorktreeBusy, revertContinueBlockReason, useWorkbench } from '../lib/store';
+import { getChanges } from '../lib/demo-git';
 import { operationNames } from '../lib/merge-view';
+import { notifyRevert } from '../lib/revert-view';
 import type { Worktree } from '../lib/types';
 
-/** 从 Git 的实际操作状态展示恢复入口，中止仅针对尚未完成的合并。 */
+/** 只接管有明确目标的单次撤销，批量操作仍由发起它的工具管理。 */
+function RevertStatus({ worktree, oid }: { worktree: Worktree; oid: string }) {
+  const { refreshing, continueRevert, abortRevert } = useWorkbench();
+  const busy = useWorkbench(isActiveWorktreeBusy);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const blocked = revertContinueBlockReason(worktree);
+  const hash = oid.slice(0, 7);
+  const affected = confirmOpen ? [...getChanges(worktree, 'staged'), ...worktree.files.filter(file => file.git?.conflicted)] : [];
+
+  async function resume(abort: boolean) {
+    try {
+      notifyRevert(await (abort ? abortRevert() : continueRevert()));
+      setConfirmOpen(false);
+    } catch (cause) {
+      toast.error(translateMessage(cause instanceof Error ? cause.message : String(cause)));
+    }
+  }
+
+  return <>
+    <div className="merge-status-banner" role="status">
+      <i className="codicon codicon-discard" aria-hidden="true" />
+      <div className="merge-status-copy">
+        <strong>{t('正在撤销提交 {hash}', { hash })}</strong>
+        <span>{blocked ? translateMessage(blocked) : t('请核对暂存内容，然后继续撤销。')}</span>
+      </div>
+      <Button variant="outline" size="sm" disabled={busy || refreshing} onClick={() => setConfirmOpen(true)}>{t('中止撤销')}</Button>
+      <Button size="sm" disabled={busy || refreshing || !!blocked} onClick={() => void resume(false)}>{t('继续撤销')}</Button>
+    </div>
+    <Dialog open={confirmOpen} onOpenChange={open => { if (!busy) setConfirmOpen(open); }}>
+      <DialogContent className="abort-merge-dialog" showCloseButton={!busy}>
+        <DialogHeader><DialogTitle>{t('中止撤销？')}</DialogTitle>
+          <DialogDescription>{t('中止撤销 {hash} 会丢弃冲突处理结果和全部已暂存的更改，包括与本次撤销无关的内容。请先另行保存需要保留的修改。', { hash })}</DialogDescription>
+        </DialogHeader>
+        {affected.length > 0 && <ul className="revert-abort-files" aria-label={t('涉及的文件')}>
+          {affected.map(file => <li key={file.id}>{file.path}</li>)}
+        </ul>}
+        <div className="merge-confirm-actions">
+          <Button variant="outline" disabled={busy} onClick={() => setConfirmOpen(false)}>{t('继续处理')}</Button>
+          <Button variant="destructive" disabled={busy || refreshing} onClick={() => void resume(true)}>{t('确认中止撤销')}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  </>;
+}
+
+/** 以 Git 实际状态为准，重启后也能恢复处理。 */
 export function MergeStatusBanner({ worktree }: { worktree: Worktree }) {
   useI18n();
   const { refreshing, abortMerge } = useWorkbench();
@@ -17,6 +64,9 @@ export function MergeStatusBanner({ worktree }: { worktree: Worktree }) {
   const [error, setError] = useState<string | null>(null);
   const operation = worktree.operation;
   if (!operation) return null;
+  if (operation.kind === 'revert' && operation.revertHead && !worktree.detached) {
+    return <RevertStatus key={`${worktree.branch}:${operation.revertHead}`} worktree={worktree} oid={operation.revertHead} />;
+  }
   const merging = operation.kind === 'merge';
   const conflicts = worktree.files.filter(file => file.git?.conflicted).length;
   const source = operation.source ?? operation.mergeHeads.map(head => head.slice(0, 7)).join('、');

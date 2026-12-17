@@ -1,5 +1,18 @@
 /** 应用自有提示的完整原文与模板；参数保留仓库数据和 Git 输出原文。 */
 export const systemMessages: Record<string, { en: string; 'zh-TW': string }> = {
+  "请在顶部操作栏继续或中止撤销。": {"en": "Continue or abort the revert in the top bar.", "zh-TW": "請在頂端操作列繼續或中止撤銷。"},
+  "请刷新提交历史后再撤销。": {"en": "Refresh the commit history before reverting.", "zh-TW": "請重新整理提交歷史後再撤銷。"},
+  "请切换到当前分支的提交历史后再撤销。": {"en": "Switch to the current branch’s history before reverting.", "zh-TW": "請切換到目前分支的提交歷史後再撤銷。"},
+  "还有已跟踪文件的修改未暂存，请检查并暂存后继续撤销。": {"en": "Review and stage all tracked changes before continuing the revert.", "zh-TW": "還有已追蹤檔案的修改未暫存，請檢查並暫存後繼續撤銷。"},
+  "撤销尚未完成，且无法刷新仓库状态：{error}": {"en": "Revert pending. Failed to refresh the repository: {error}", "zh-TW": "撤銷尚未完成，且無法重新整理儲存庫狀態：{error}"},
+  "请先完成或中止当前 Git 操作，再撤销提交。": {"en": "Finish or abort the current Git operation before reverting a commit.", "zh-TW": "請先完成或中止目前的 Git 操作，再撤銷提交。"},
+  "撤销提交前请先处理工作区和暂存区的全部变更，包括未跟踪文件。": {"en": "Handle all worktree and index changes, including untracked files, before reverting.", "zh-TW": "撤銷提交前請先處理工作區和暫存區的全部變更，包括未追蹤檔案。"},
+  "所选提交不在当前分支的历史中。": {"en": "The selected commit is not in the current branch’s history.", "zh-TW": "所選提交不在目前分支的歷史中。"},
+  "分支或提交已变化，请重新确认撤销。": {"en": "The branch or commit changed. Confirm the revert again.", "zh-TW": "分支或提交已變更，請重新確認撤銷。"},
+  "撤销提交可能覆盖被忽略的文件，请先另行保存。": {"en": "Reverting could overwrite ignored files. Save a copy of them first.", "zh-TW": "撤銷提交可能覆寫被忽略的檔案，請先另行儲存。"},
+  "撤销状态已变化，请刷新并重新确认操作。": {"en": "The revert state changed. Refresh and confirm again.", "zh-TW": "撤銷狀態已變更，請重新整理並再次確認操作。"},
+  "仍有未暂存的文件修改，请暂存或处理后再继续撤销。": {"en": "Handle unstaged changes before continuing the revert.", "zh-TW": "仍有未暫存的檔案修改，請暫存或處理後再繼續撤銷。"},
+  "浅克隆缺少此提交的父提交，请补全历史后重试。": {"en": "The parent commit is missing from this shallow clone. Fetch the full history and try again.", "zh-TW": "淺層複製缺少此提交的父提交，請補全歷史後再試。"},
   "无法读取同步提交数量，请检查上游后重试。": {"en": "Cannot read the sync counts. Check the upstream and try again.", "zh-TW": "無法讀取同步提交數量，請檢查上游後再試。"},
   "当前分支已变化，请刷新后重新推送。": {"en": "The current branch changed. Refresh and try pushing again.", "zh-TW": "目前分支已變更，請重新整理後再推送。"},
   "工作区状态已变化，请刷新后重试。": {"en": "The worktree state changed. Refresh and try again.", "zh-TW": "工作區狀態已變更，請重新整理後再試。"},

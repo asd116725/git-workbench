@@ -18,6 +18,7 @@ export function mergeStartBlockReason(worktree: Worktree): string | null {
 /** 合并即使没有文件差异也可完成，但不能遗漏尚未暂存的冲突解决内容。 */
 export function commitBlockReason(worktree: Worktree, message: string): string | null {
   const operation = worktree.operation;
+  if (operation?.kind === 'revert' && operation.revertHead && !worktree.detached) return '请在顶部操作栏继续或中止撤销。';
   if (operation && operation.kind !== 'merge') return `请先在外部工具中完成${operationNames[operation.kind]}操作。`;
   if (worktree.files.some(file => file.git?.conflicted)) return '请先在编辑器中解决冲突，再暂存对应文件。';
   if (operation?.kind === 'merge' && worktree.files.some(file => file.git && ![' ', '', '?'].includes(file.git.statusWorktree))) {

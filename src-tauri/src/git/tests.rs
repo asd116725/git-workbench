@@ -3,6 +3,8 @@ use tempfile::TempDir;
 
 #[path = "branch_management_tests.rs"]
 mod branch_management_tests;
+#[path = "revert_tests.rs"]
+mod revert_tests;
 
 fn stage(repo: &Path, path: &str) -> GitResult<()> {
     stage_paths(repo, &[path.into()])

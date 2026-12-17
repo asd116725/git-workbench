@@ -7,7 +7,10 @@ import type { FileSnapshot, Worktree } from '../lib/types';
 
 const hooks = vi.hoisted(() => ({ history: vi.fn(), preferences: vi.fn(), workbench: vi.fn() }));
 vi.mock('../lib/history-store', () => ({ useHistory: Object.assign(hooks.history, { getState: () => hooks.history() }) }));
-vi.mock('../lib/store', () => ({ usePreferences: hooks.preferences, useWorkbench: hooks.workbench }));
+vi.mock('../lib/store', () => ({
+  usePreferences: hooks.preferences, useWorkbench: hooks.workbench,
+  isActiveWorktreeBusy: () => false, revertStartBlockReason: () => null,
+}));
 vi.mock('./CodeDiff', () => ({
   CodeDiff: ({ file, mode, fontSize, originalLabel, modifiedLabel, onStageHunk }: CodeDiffProps) => <section data-testid="history-code-diff" data-mode={mode} data-font-size={fontSize} data-stage-action={Boolean(onStageHunk)}><span>{originalLabel}</span><span>{modifiedLabel}</span><pre>{file?.index}</pre></section>,
 }));
@@ -58,7 +61,8 @@ describe('提交历史三栏展示', () => {
     expect(html).toContain('aria-label="历史文件：src/preview.ts"');
     expect(html).toContain('支持完整预览说明');
     expect(html).toContain(`aria-label="复制完整 Hash ${commit.oid}"`);
-    expect(html).toContain('历史只读');
+    expect(html).toContain('差异只读');
+    expect(html).toContain('aria-haspopup="menu"');
     expect(html).toContain('data-mode="inline" data-font-size="17" data-stage-action="false"');
     expect(html).not.toContain('暂存');
     expect(html).not.toContain('commit-composer');

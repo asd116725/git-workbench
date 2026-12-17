@@ -1,6 +1,7 @@
 import { translateMessage } from '../lib/i18n-system';
 import { getLanguage, t, useI18n } from '../lib/i18n';
 import { Fragment, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { ContextMenu } from 'radix-ui';
 import { Group, Panel, Separator as ResizeHandle } from 'react-resizable-panels';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -9,12 +10,14 @@ import { Input } from '@/components/ui/input';
 import { ChangeFileTree } from './ChangeFileTree';
 import { FileIcon } from './FileIcon';
 import { CodeDiff } from './CodeDiff';
+import { RevertCommitDialog } from './RevertCommitDialog';
 import { buildChangeTree } from '../lib/change-tree';
 import { historyDateGroup, historyTime } from '../lib/history-display';
 import { historyFileSnapshot } from '../lib/history-git';
 import { useHistory } from '../lib/history-store';
 import { nativeGit } from '../lib/native-git';
-import { findWorktree, usePreferences, useWorkbench } from '../lib/store';
+import { findWorktree, isActiveWorktreeBusy, revertStartBlockReason, usePreferences, useWorkbench } from '../lib/store';
+import type { HistoryCommitSummary } from '../lib/history-types';
 import type { FileSnapshot, GitBranch, Worktree } from '../lib/types';
 import './history-view.css';
 
@@ -52,11 +55,16 @@ function HistoryReference({ worktree, reference, onChange }: { worktree: Worktre
   </div>;
 }
 
-/** 三栏历史仅使用独立会话；本地更改的选择、草稿和暂存操作不会进入此视图。 */
+/** 浏览会话独立于本地更改，撤销前固定右键所在行和当时的分支。 */
 export function HistoryView({ worktree }: { worktree: Worktree }) {
   const { language } = useI18n();
   const state = useHistory.getState();
   const session = useHistory(state => state.sessions[worktree.id]);
+  const locked = useWorkbench(state => isActiveWorktreeBusy(state) || state.refreshing);
+  const [target, setTarget] = useState<{ commit: HistoryCommitSummary; branch: string } | null>(null);
+  const blocked = locked || session?.loading ? 'Git 操作正在进行，请稍候。'
+    : session?.error || session?.updated ? '请刷新提交历史后再撤销。'
+    : revertStartBlockReason(worktree, session?.reference ?? null);
   const { ensure, checkForUpdates, setQuery } = state;
   const { fontSize, historyDiffMode, setHistoryDiffMode, layout, setLayout } = usePreferences();
   const search = session?.searchInput ?? '';
@@ -109,18 +117,31 @@ export function HistoryView({ worktree }: { worktree: Worktree }) {
               const showGroup = index === 0 || historyDateGroup(commits[index - 1].committedAt) !== group;
               return <Fragment key={commit.oid}>
                 {showGroup && <div className="history-date">{group}</div>}
-                <div className={`history-row ${session.selectedOid === commit.oid ? 'selected' : ''} ${outgoing ? 'outgoing' : ''}`}>
-                  <button className="history-select" aria-label={`${t("查看提交：{value1}", { value1: commit.subject })}${outgoing ? ` · ${t('待推送')}` : ''}`} aria-pressed={session.selectedOid === commit.oid} title={`${commit.subject}\n${commit.authorName} <${commit.authorEmail}>\n${commit.oid}${outgoing ? `\n${outgoingDescription}` : ''}`} onClick={() => void state.selectCommit(worktree, commit.oid)}>
-                    <Icon name={commit.parents.length > 1 ? 'git-merge' : 'git-commit'} />
-                    <span className="history-row-copy"><span className="history-row-title"><strong>{commit.subject || t("（无提交说明）")}</strong>{outgoing && <Badge variant="outline" className="history-outgoing" title={outgoingDescription}><Icon name="arrow-up" />{t('待推送')}</Badge>}</span><span><span className="history-author">{commit.authorName}</span><time dateTime={new Date(commit.committedAt * 1000).toISOString()}>{historyTime(commit.committedAt)}</time><code>{commit.shortHash}</code></span></span>
-                  </button><CopyHash oid={commit.oid} />
-                </div>
+                <ContextMenu.Root onOpenChange={open => { if (open) void state.selectCommit(worktree, commit.oid); }}>
+                  <ContextMenu.Trigger asChild>
+                    <div className={`history-row ${session.selectedOid === commit.oid ? 'selected' : ''} ${outgoing ? 'outgoing' : ''}`}>
+                      <button className="history-select" aria-haspopup="menu" aria-label={`${t("查看提交：{value1}", { value1: commit.subject })}${outgoing ? ` · ${t('待推送')}` : ''}`} aria-pressed={session.selectedOid === commit.oid} title={`${commit.subject}\n${commit.authorName} <${commit.authorEmail}>\n${commit.oid}${outgoing ? `\n${outgoingDescription}` : ''}`} onClick={() => void state.selectCommit(worktree, commit.oid)}>
+                        <Icon name={commit.parents.length > 1 ? 'git-merge' : 'git-commit'} />
+                        <span className="history-row-copy"><span className="history-row-title"><strong>{commit.subject || t("（无提交说明）")}</strong>{outgoing && <Badge variant="outline" className="history-outgoing" title={outgoingDescription}><Icon name="arrow-up" />{t('待推送')}</Badge>}</span><span><span className="history-author">{commit.authorName}</span><time dateTime={new Date(commit.committedAt * 1000).toISOString()}>{historyTime(commit.committedAt)}</time><code>{commit.shortHash}</code></span></span>
+                      </button><CopyHash oid={commit.oid} />
+                    </div>
+                  </ContextMenu.Trigger>
+                  <ContextMenu.Portal>
+                    <ContextMenu.Content className="history-commit-menu" collisionPadding={8}>
+                      <ContextMenu.Label>{t('提交 {hash}', { hash: commit.shortHash })}</ContextMenu.Label>
+                      <ContextMenu.Item disabled={Boolean(blocked)} onSelect={() => setTarget({ commit, branch: worktree.branch })}>
+                        <Icon name="discard" />{t('撤销提交…')}
+                      </ContextMenu.Item>
+                      {blocked && <p>{translateMessage(blocked)}</p>}
+                    </ContextMenu.Content>
+                  </ContextMenu.Portal>
+                </ContextMenu.Root>
               </Fragment>;
             })}
             {!session?.loading && session?.initialized && !session.commits.length && <div className="history-placeholder"><Icon name="history" /><p>{session.query ? t("没有匹配的提交") : t("此分支还没有提交记录")}</p>{session.query && <span>{t("尝试其他说明、作者或完整 Hash。")}</span>}</div>}
             {session?.nextCursor && <Button variant="ghost" className="history-load-more" disabled={session.loading || session.loadingMore} onClick={() => void state.loadMore(worktree)}><Icon name={session.loadingMore ? 'loading spin' : 'arrow-down'} />{session.loadingMore ? t("正在加载…") : t("加载更多提交")}</Button>}
           </div>
-          <div className="history-list-footer"><Icon name="history" /><span>{t("{count} 条", { count: session?.commits.length ?? 0 })}{session?.nextCursor ? t(" · 可加载更多") : ''}</span><span className="history-readonly"><Icon name="lock" />{t("历史只读")}</span></div>
+          <div className="history-list-footer"><Icon name="history" /><span>{t("{count} 条", { count: session?.commits.length ?? 0 })}{session?.nextCursor ? t(" · 可加载更多") : ''}</span><span className="history-readonly"><Icon name="lock" />{t("差异只读")}</span></div>
         </section>
       </Panel>
       <ResizeHandle className="resize-handle" aria-label={t("调整提交列表宽度")} />
@@ -146,5 +167,6 @@ export function HistoryView({ worktree }: { worktree: Worktree }) {
         </section>
       </Panel>
     </Group>
+    {target && target.branch === worktree.branch && <RevertCommitDialog worktree={worktree} commit={target.commit} blocked={blocked} onClose={() => setTarget(null)} />}
   </section>;
 }

@@ -50,7 +50,7 @@ fn config_values(repo: &Path, key: &str) -> GitResult<Vec<String>> {
     Ok(utf8(checked(output)?)?.lines().map(str::to_owned).collect())
 }
 
-fn current_branch(repo: &Path) -> GitResult<Option<String>> {
+pub(super) fn current_branch(repo: &Path) -> GitResult<Option<String>> {
     let output = run_git(repo, &["symbolic-ref", "--quiet", "HEAD"])?;
     if output.status.code() == Some(1) {
         return Ok(None);

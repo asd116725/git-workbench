@@ -306,7 +306,7 @@ function FileGroup({ worktree, area, disabled, conflictsOnly = false }: { worktr
   const [discardTarget, setDiscardTarget] = useState<{ worktreeId: string; branch: string; fileIds: string[]; bulk: boolean } | null>(null);
   const canDiscard = area === 'unstaged' && !conflictsOnly;
   const discardDisabled = disabled || Boolean(worktree.operation);
-  const label = conflictsOnly ? t("合并冲突") : area === 'unstaged' ? t("未暂存") : t("已暂存");
+  const label = conflictsOnly ? t(worktree.operation?.kind === 'revert' ? '撤销冲突' : '合并冲突') : area === 'unstaged' ? t("未暂存") : t("已暂存");
 
   /** 目录按钮仅处理当前分组的后代文件，保留另一分组及同名前缀目录的状态。 */
   function renderBulkAction(path?: string) {
@@ -525,7 +525,7 @@ export default function App() {
   const operationIssue = repositoryOperationIssues[activeWorktreeId];
   const changedCount = worktree ? new Set([...getChanges(worktree, 'unstaged'), ...getChanges(worktree, 'staged')].map(item => item.id)).size : 0;
   const real = worktree?.source === 'native';
-  const worktreeStatus = view === 'history' ? t("历史只读")
+  const worktreeStatus = view === 'history' ? t("差异只读")
     : operation?.kind === 'commit' ? t(operation.commitResult ? "正在刷新…" : operation.worktreeId === worktree?.id ? "提交中" : "提交期间只读")
     : operation ? t(operation.kind === 'sync' ? "同步期间只读" : "推送期间只读")
     : busy ? t("Git 操作进行中…")

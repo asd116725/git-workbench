@@ -15,7 +15,7 @@ Choose Simplified Chinese, Traditional Chinese, or English from [settings](#9-re
 - The right pane shows a read-only diff of the selected file.
 - The top bar has branch switching and manual refresh. The bottom bar shows the current worktree, changed-file count, and path.
 
-Drag pane boundaries to resize them. **Commit history** opens a read-only three-pane view; see [commit history](#81-commit-history). The top bar also provides fetch, pull, and push; see [remote operations](#43-fetch-pull-and-push).
+Drag pane boundaries to resize them. Open [History](#81-commit-history) from the top bar to browse commits, changed files, and diffs. The top bar also provides [fetch, pull, and push](#43-fetch-pull-and-push).
 
 On macOS, the red close button hides the main window and ends its integrated terminal shells and jobs. Click the Dock icon to restore repositories, the current diff, and drafts. Use `⌘Q` or **Quit** from the app menu to end the app and its terminal jobs. Repository paths are restored on startup. Commit drafts last for the current app session.
 
@@ -116,7 +116,7 @@ The source can be a local branch, a fetched remote branch, or a branch in use by
 - The merge message has its own draft; the ordinary commit draft is preserved. After relaunch, the app restores the merge state and Git's default message from disk. Drafts typed in the app last only for the current session.
 - To abandon an unfinished merge, click **Abort merge** and confirm. This discards changes from the merge and conflict-resolution process; save anything you need elsewhere first. This action is not shown for a merge that has already completed successfully.
 
-The app does not bypass failing hooks or signing checks. It rereads the actual state and shows the error. If the merge is still pending, fix the problem and try **Complete merge** again, or abort it. Merges started in other tools have the same recovery actions. Other unfinished Git operations must be continued or aborted externally.
+The app does not bypass failing hooks or signing checks. It rereads the actual state and shows the error. If the merge is still pending, fix the problem and try **Complete merge** again, or abort it. Merges started in other tools have the same recovery actions. The app also supports [single-commit reverts](#revert-a-commit-1210). Continue or abort other unfinished operations in an external tool.
 
 ## 4.2 Creating and deleting local branches
 
@@ -244,9 +244,9 @@ Commit conventions include standard commitlint configuration files at the root a
 
 **Available since 1.6.0:** commits not yet contained in the selected local branch's upstream have a green arrow and an **Unpushed** badge. Markers follow each commit across searches and pages, including merges. Hover for the upstream explanation. Counts and markers use locally fetched refs; reading history does not fetch. Branches without a usable upstream, remote branch filters, and detached HEAD do not show these markers. Refresh or fetch to read updated refs; pushing also refreshes history and its markers.
 
-Click **Commit history** (提交历史) at the top. The repository sidebar stays in place. From left to right, the main area shows commits, the selected commit's changed-file tree, and its historical diff. On first entry, the newest commit and its first changed file are selected. Appropriate empty states appear when there are no commits or no changed files.
+Click **History** (提交历史) at the top. The repository sidebar stays in place. From left to right, the main area shows commits, the selected commit's changed-file tree, and its historical diff. On first entry, the newest commit and its first changed file are selected. Appropriate empty states appear when there are no commits or no changed files.
 
-![Read-only history with three panes and fictional demo data](screenshots/history-v1.8.0-en.jpg)
+![Three-pane commit history in v1.8.0 with fictional demo data](screenshots/history-v1.8.0-en.jpg)
 
 **Browse and search:**
 
@@ -265,14 +265,26 @@ Click **Commit history** (提交历史) at the top. The repository sidebar stays
 
 History supports additions, modifications, deletions, renames, and permission changes. Renames retain the original path; a permission-only change may have identical file content. Binary files, non-UTF-8 text, files larger than 2 MiB, and submodules show an explanation instead of a normal text comparison. Historical content comes from Git objects, regardless of whether the working file has been changed or deleted.
 
-The history view is labeled **Read-only history**. Files and directories have no staging, unstaging, or commit actions, and the view does not offer revert, cherry-pick, or history rewriting. Diffs default to inline and can switch to side by side. History diff mode and the three pane widths are saved separately from **Local changes**, while code font size uses the global setting.
+Historical files and diffs are read-only. Files and directories have no staging, unstaging, or commit actions. Diffs default to inline and can switch to side by side. History diff mode and the three pane widths are saved separately from **Local changes**, while code font size uses the global setting.
 
 **Refresh and session state:**
 
 - While you read history, filesystem watching triggers a lightweight check. If the selected branch points to a new commit, the app shows **History has changed; refresh to view it** while preserving the current list and diff.
 - Refresh reloads the first page, keeping the selected commit and file if they still appear in the new results. Failed reads preserve existing content and can be retried. If the filtered branch has been deleted, select another branch or the current branch.
 - Checks are deferred while history is hidden and run on the next visit. Ordinary local-state refreshes do not clear loaded history.
-- Each worktree keeps its history filter, search, commit, parent, and file selection for the current session. Switching between **Local changes / Commit history** preserves their selections and commit drafts. Historical content and browsing sessions are not persisted locally; they are read again after relaunch.
+- Each worktree keeps its history filter, search, commit, parent, and file selection for the current session. Switching between **Local changes / History** preserves their selections and commit drafts. Historical content and browsing sessions are not persisted locally. They are read again after relaunch.
+
+### Revert a commit (1.21.0)
+
+Use `git revert` to undo a single commit, even an older one or one you have already pushed. Git creates a new commit on your current local branch and preserves the original history. Push the new commit when you are ready.
+
+1. Open a local repository in the desktop app. Finish or abort any ongoing Git operation. Make sure the working tree and index are clean and there are no untracked files.
+2. In **History**, select **Current branch** or the checked-out local branch by name. You cannot revert while viewing another branch, a remote branch, or a detached HEAD.
+3. Right-click the commit and choose **Revert commit…**. Check the target branch, commit hash, and files changed by the original commit. Later edits can affect the result or cause conflicts.
+4. For a merge commit, choose the mainline parent. The default is parent 1, usually the branch before the merge. The file list updates to show what the merge changed relative to that parent. Merging the same branch again generally will not restore the reverted changes.
+5. Confirm the revert. If you switched branches or the branch tip changed during review, refresh history and review the commit again.
+
+If conflicts occur, open **Local changes**, resolve each file in your editor, and stage the resolutions. Choose **Continue revert** in the status banner to finish. Aborting discards conflict resolutions and all staged changes, including unrelated edits. Save anything you need to keep elsewhere before choosing **Abort revert** and confirming. Use an external Git tool to continue or abort a multi-commit revert.
 
 ## 9. Refreshing and settings
 
