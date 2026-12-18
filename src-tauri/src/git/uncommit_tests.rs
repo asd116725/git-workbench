@@ -170,15 +170,22 @@ fn rechecks_actual_remote_even_if_tracking_ref_is_stale() {
     let repo = f.path();
     let original = save(&f, "new", "待推送");
     let plan = preview(repo, &original, &original).unwrap();
-    // 使用裸仓路径推送，模拟其他客户端已发布同一提交、当前引用还未刷新。
+    // 由远端裸仓主动取回提交，避免本地 push 顺带更新跟踪引用。
     git(
-        repo,
-        &["push", remote.path().to_str().unwrap(), "main:published"],
+        remote.path(),
+        &[
+            "fetch",
+            repo.to_str().unwrap(),
+            "refs/heads/main:refs/heads/published",
+        ],
     )
     .unwrap();
     assert_eq!(head(remote.path()), original);
     assert_eq!(remote::remote_status(repo).unwrap().ahead, Some(1));
-    assert!(uncommit(repo, &plan).is_err());
+    assert_eq!(
+        uncommit(repo, &plan).unwrap_err(),
+        "远端分支已变化或已删除，请先获取最新状态。"
+    );
     assert_eq!(head(repo), original);
     assert!(changes(repo).unwrap().is_empty());
 }

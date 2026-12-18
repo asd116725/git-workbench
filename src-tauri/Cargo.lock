@@ -1192,7 +1192,7 @@ dependencies = [
 
 [[package]]
 name = "git-workbench"
-version = "1.22.0"
+version = "1.22.1"
 dependencies = [
  "base64 0.23.1",
  "libc",

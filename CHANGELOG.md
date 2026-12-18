@@ -6,15 +6,15 @@ Versions use `major.minor.patch`, with a `v` prefix for Git tags. The `0.1.x` se
 
 ## [Unreleased]
 
-## [1.22.0] - 2026-12-18
+## [1.22.1] - 2026-12-18
 
-**English** | [简体中文](https://github.com/asd116725/git-workbench/blob/v1.22.0/CHANGELOG.zh-CN.md#1220---2026-12-18)
+**English** | [简体中文](https://github.com/asd116725/git-workbench/blob/v1.22.1/CHANGELOG.zh-CN.md#1221---2026-12-18)
 
 - In History, right-click the latest unpushed, single-parent commit and choose **Undo and stage changes…**. Its changes return to staging without creating another commit. The original message fills an empty draft.
 - If the two latest unpushed commits are an original commit and its exact revert, right-click either one and choose **Stage original changes…** to remove both from the branch and stage the original changes.
 - The app verifies the remote upstream before undoing local commits. To preserve history, use **Create revert commit…** or **Revert merge…**.
 
-The macOS Apple Silicon (arm64) installer uses ad-hoc signing and has not been notarized by Apple. See the [installation guide](https://github.com/asd116725/git-workbench/blob/v1.22.0/docs/installation.md).
+The macOS Apple Silicon (arm64) installer uses ad-hoc signing and has not been notarized by Apple. See the [installation guide](https://github.com/asd116725/git-workbench/blob/v1.22.1/docs/installation.md).
 
 ## [1.21.0] - 2026-12-17
 

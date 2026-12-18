@@ -46,7 +46,7 @@ Recorded in the native app with an English interface, captions, and fictional ex
 | **Diffs & staging** | Read inline or side-by-side diffs. Hover over a line to see its last commit. Stage or unstage files, directories, or entire groups; discard unstaged changes after confirmation. Commit staged content while keeping other edits. |
 | **Branches & sync** | Search, create, delete, and merge branches. Fetch, pull, push, or publish a new branch. The status bar shows incoming and outgoing counts and offers background sync. |
 | **Integrated terminal** | Open a shell in a worktree, manage multiple tabs, and restore their starting directories and order after restarting. |
-| **Commit history** | Browse commits, changed files, and historical diffs together. Search the selected branch's full reachable history and identify unpushed commits. Right-click to [return unpushed changes to staging](docs/user-manual.md#undo-and-stage-changes-1220) or [create a revert commit](docs/user-manual.md#revert-a-commit-1210). |
+| **Commit history** | Browse commits, changed files, and historical diffs together. Search the selected branch's full reachable history and identify unpushed commits. Right-click to [return unpushed changes to staging](docs/user-manual.md#undo-and-stage-changes-1221) or [create a revert commit](docs/user-manual.md#revert-a-commit-1210). |
 | **Optional AI drafts** | Ask DeepSeek for a commit-message candidate based on staged changes. Review and edit it, then explicitly apply it before committing. |
 | **A comfortable workspace** | Adjust pane widths, code font size, and diff mode. Choose Light, Dark, or System appearance and English, Simplified Chinese, or Traditional Chinese. |
 
@@ -54,13 +54,13 @@ Recorded in the native app with an English interface, captions, and fictional ex
 
 ## Download and get started
 
-**v1.22.0 · macOS Apple Silicon (arm64)**
+**v1.22.1 · macOS Apple Silicon (arm64)**
 
 | Download | Link |
 | --- | --- |
-| macOS installer | [GitWorkbench_1.22.0_macos_arm64.dmg](https://github.com/asd116725/git-workbench/releases/download/v1.22.0/GitWorkbench_1.22.0_macos_arm64.dmg) |
-| SHA-256 checksums | [SHA256SUMS.txt](https://github.com/asd116725/git-workbench/releases/download/v1.22.0/SHA256SUMS.txt) |
-| Release notes | [What's new in v1.22.0](https://github.com/asd116725/git-workbench/releases/tag/v1.22.0) |
+| macOS installer | [GitWorkbench_1.22.1_macos_arm64.dmg](https://github.com/asd116725/git-workbench/releases/download/v1.22.1/GitWorkbench_1.22.1_macos_arm64.dmg) |
+| SHA-256 checksums | [SHA256SUMS.txt](https://github.com/asd116725/git-workbench/releases/download/v1.22.1/SHA256SUMS.txt) |
+| Release notes | [What's new in v1.22.1](https://github.com/asd116725/git-workbench/releases/tag/v1.22.1) |
 
 1. **Install.** Verify the DMG with the checksum file from the same release, then drag **代码管理** (Git Workbench) into Applications. [Installation guide →](docs/installation.md)
 2. **Open your project.** Make sure `git --version` works, choose **Open repository**, and select an existing local repository. Its linked worktrees appear alongside it.

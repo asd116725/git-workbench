@@ -274,7 +274,7 @@ Historical files and diffs are read-only. Files and directories have no staging,
 - Checks are deferred while history is hidden and run on the next visit. Ordinary local-state refreshes do not clear loaded history.
 - Each worktree keeps its history filter, search, commit, parent, and file selection for the current session. Switching between **Local changes / History** preserves their selections and commit drafts. Historical content and browsing sessions are not persisted locally. They are read again after relaunch.
 
-### Undo and stage changes (1.22.0)
+### Undo and stage changes (1.22.1)
 
 To revise a local commit, open **History** on the checked-out local branch and right-click the commit. Finish or abort any Git operation first. Make sure the working tree and index are clean and there are no untracked files.
 
