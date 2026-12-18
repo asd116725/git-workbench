@@ -1,10 +1,12 @@
-.history-commit-menu { z-index: 60; min-width: 175px; max-width: 270px; padding: 4px; border: 1px solid var(--widget-border); border-radius: 8px; background: var(--muted); color: var(--foreground-strong); box-shadow: 0 7px 24px #0005, 0 1px 4px #0003; }
+.history-commit-menu { z-index: 60; min-width: 175px; max-width: min(365px, calc(100vw - 16px)); padding: 4px; border: 1px solid var(--widget-border); border-radius: 8px; background: var(--muted); color: var(--foreground-strong); box-shadow: 0 7px 24px #0005, 0 1px 4px #0003; }
 .history-commit-menu > :first-child { padding: 4px 9px 6px; margin-bottom: 4px; border-bottom: 1px solid var(--widget-border); color: var(--muted-foreground); font-size: 12px; }
 .history-commit-menu [role='menuitem'] { display: flex; align-items: center; gap: 9px; padding: 6px 9px; border-radius: 4px; font-size: 13px; line-height: 20px; outline: none; }
 .history-commit-menu [data-highlighted] { background: color-mix(in srgb, var(--primary) 35%, var(--muted)); }
 .history-commit-menu [data-highlighted] .codicon, .revert-dialog [data-slot='dialog-title'] .codicon { color: var(--blue); }
 .history-commit-menu [data-disabled] { opacity: .55; }
-.history-commit-menu p { padding: 4px 9px; font-size: 12px; color: var(--muted-foreground); }
+.history-commit-menu [role='separator'] { height: 1px; margin: 4px 0; background: var(--widget-border); }
+.history-commit-menu p { max-width: 275px; padding: 4px 9px; font-size: 12px; color: var(--muted-foreground); }
+.history-recommendation { margin-left: auto; padding: 0 5px; border-radius: 4px; color: var(--blue); background: color-mix(in srgb, var(--primary) 12%, transparent); font-size: 11px; line-height: 18px; white-space: nowrap; }
 .revert-overlay[data-slot='dialog-overlay'] { background: #070a1066; backdrop-filter: none; }
 .revert-dialog[data-slot='dialog-content'] { width: 480px; max-width: calc(100vw - 32px); max-height: calc(100vh - 40px); overflow: auto; grid-template-columns: minmax(0, 1fr); padding: 20px; gap: 15px; color: var(--foreground); border: 1px solid var(--widget-border); border-radius: 11px; background: var(--background); box-shadow: 0 18px 50px #0006; font-size: 13px; }
 .revert-dialog [data-slot='dialog-title'] { display: flex; align-items: center; gap: 9px; padding-right: 25px; font-size: 16px; font-weight: 600; color: var(--foreground-strong); line-height: 23px; }
@@ -17,6 +19,11 @@
 .revert-summary strong { color: var(--foreground-strong); font-size: 13.5px; line-height: 1.6; font-weight: 550; }
 .revert-summary > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 5px; font-size: 12px; color: var(--muted-foreground); }
 .revert-summary code { color: var(--foreground-strong); }
+.uncommit-notes { display: grid; gap: 6px; font-size: 12.5px; line-height: 19px; overflow-wrap: anywhere; }
+.uncommit-notes li { display: flex; align-items: flex-start; gap: 8px; }
+.uncommit-notes li:last-child { color: var(--muted-foreground); }
+.uncommit-notes .codicon { flex-shrink: 0; margin-top: 2px; }
+.uncommit-notes .codicon-check { color: var(--green); }
 .revert-parents { min-width: 0; }
 .revert-parents legend, .revert-files summary { font-weight: 500; color: var(--foreground-strong); }
 .revert-parents > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; max-height: 168px; overflow-y: auto; }

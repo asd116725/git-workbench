@@ -232,6 +232,26 @@ export interface GitRevertResult {
   warning: string | null;
 }
 
+/** 固定撤回前的本地分支与上游；配对恢复时 targetOid 是反向提交，oid 是原提交。 */
+export interface GitUncommitPreview {
+  targetRef: string;
+  targetBranch: string;
+  targetOid: string;
+  oid: string;
+  /** 撤回后当前分支应指向的原提交父节点。 */
+  baseOid: string;
+  upstreamRef: string;
+  upstreamOid: string;
+  upstreamRemote: string;
+  upstreamBranch: string;
+}
+
+/** 仅成功撤回后返回原提交的完整说明；刷新失败不能引导用户重复撤回。 */
+export interface GitUncommitResult {
+  message: string;
+  warning: string | null;
+}
+
 /** 撤销确认绑定精确文件及内容快照，只操作工作区，不修改暂存区。 */
 export interface GitDiscardPreview {
   files: Array<{ path: string; untracked: boolean }>;

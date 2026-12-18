@@ -12,7 +12,7 @@ import { executeWorktreeSync, type WorktreeSyncResult } from './remote-sync';
 import { useHistory } from './history-store';
 import { orderedItems, useSidebarOrder } from './sidebar-order';
 import type { GitPushTarget, NativeRepository, WorktreeRemovalMode, WorktreeRemovalResult } from './native-git';
-import type { AiCommitMode, ChangeArea, FileSnapshot, GitDiscardPreview, GitBranch, GitCheckoutResult, GitCreateBranchResult, GitDeleteBranchPreview, GitDeleteBranchResult, GitMergePreview, GitMergeResult, GitOperation, GitRemoteAction, GitRemoteResult, GitRevertPreview, GitRevertResult, Repository, Worktree } from './types';
+import type { AiCommitMode, ChangeArea, FileSnapshot, GitDiscardPreview, GitBranch, GitCheckoutResult, GitCreateBranchResult, GitDeleteBranchPreview, GitDeleteBranchResult, GitMergePreview, GitMergeResult, GitOperation, GitRemoteAction, GitRemoteResult, GitRevertPreview, GitRevertResult, GitUncommitPreview, GitUncommitResult, Repository, Worktree } from './types';
 
 /** 文件与比较区域共同标识一个差异视图。 */
 export interface Selection { fileId: string; area: ChangeArea }
@@ -199,6 +199,10 @@ interface WorkbenchState {
   revertCommit: (preview: GitRevertPreview, parentIndex: number) => Promise<GitRevertResult>;
   continueRevert: () => Promise<GitRevertResult>;
   abortRevert: () => Promise<GitRevertResult>;
+  /** 只允许当前分支的最新普通提交或已核实的抵消对回到暂存区。 */
+  previewUncommit: (oid: string, expectedHead: string) => Promise<GitUncommitPreview>;
+  /** 仅在当前工作区消费一次预览，保留用户已有草稿。 */
+  uncommit: (preview: GitUncommitPreview) => Promise<GitUncommitResult>;
   openRepository: (path: string) => Promise<void>;
   /** 仅取消应用登记；保存成功后才切换活动工作区与清理视图。 */
   removeRepository: (id: string) => void;
@@ -281,6 +285,17 @@ export function revertStartBlockReason(worktree: Worktree, reference: string | n
   return null;
 }
 
+/** 历史的待推送标记可能来自本地上游或旧配置，执行前还需由原生层在线核对。 */
+export function uncommitUpstreamBlockReason(worktree: Worktree, upstream: string | undefined): string | null {
+  const remote = worktree.remote;
+  if (!upstream?.startsWith('refs/remotes/') || upstream !== remote?.upstreamRef ||
+    !remote.upstreamBranch || !remote.upstreamRemote || remote.upstreamRemote === '.' ||
+    !remote.remotes.includes(remote.upstreamRemote)) {
+    return '无法确认远程上游，请检查跟踪配置并获取最新状态。';
+  }
+  return null;
+}
+
 /** 未跟踪文件不参与冲突解决，不阻止继续已开始的撤销。 */
 export function revertContinueBlockReason(worktree: Worktree): string | null {
   if (worktree.files.some(file => file.git?.conflicted)) return '请先在编辑器中解决冲突，再暂存对应文件。';
@@ -303,6 +318,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
   let restorePromise: Promise<void> | undefined;
   const mergePreviewWorktrees = new WeakMap<GitMergePreview, string>();
   const revertPreviewWorktrees = new WeakMap<GitRevertPreview, string>();
+  const uncommitPreviewWorktrees = new WeakMap<GitUncommitPreview, string>();
   const syncPreviewWorktrees = new WeakMap<GitMergePreview, string>();
   const deletePreviewWorktrees = new WeakMap<GitDeleteBranchPreview, string>();
   const discardPreviewWorktrees = new WeakMap<GitDiscardPreview, string>();
@@ -891,7 +907,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
   }
 
   /** 预览与确认均校验历史范围和工作区，防止确认期间用户切换筛选分支。 */
-  function revertWorktree(preview?: GitRevertPreview) {
+  function revertWorktree(preview?: GitRevertPreview | GitUncommitPreview) {
     const worktree = currentWorktree();
     if (isActiveWorktreeBusy(get()) || get().refreshing) throw new Error('Git 操作正在进行，请稍候。');
     const history = useHistory.getState().sessions[worktree.id];
@@ -904,22 +920,49 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
     return worktree;
   }
 
-  /** 单次撤销可能停在冲突或提交检查，未结束时保留恢复入口和普通提交草稿。 */
-  async function runRevertMutation(worktree: Worktree, action: () => Promise<GitRevertResult>) {
+  /** 以完整快照和待推送集合核对目标，搜索或分页可能隐藏配对的另一条提交。 */
+  function uncommitWorktree(oid: string, expectedHead: string, preview?: GitUncommitPreview) {
+    const worktree = revertWorktree(preview);
+    const history = useHistory.getState().sessions[worktree.id];
+    const outgoing = history?.outgoing;
+    const blocked = uncommitUpstreamBlockReason(worktree, outgoing?.upstream);
+    if (blocked) throw new Error(blocked);
+    if (!outgoing || history.loading || history.snapshot !== expectedHead ||
+      oid !== (outgoing.recoveryOid ?? expectedHead) ||
+      !outgoing.oids.includes(expectedHead) || !outgoing.oids.includes(oid)) {
+      throw new Error('请刷新提交历史后再撤销。');
+    }
+    if (preview && (preview.targetBranch !== worktree.branch || preview.upstreamRef !== outgoing.upstream ||
+      preview.upstreamRemote !== worktree.remote?.upstreamRemote || preview.upstreamBranch !== worktree.remote?.upstreamBranch)) {
+      throw new Error('工作区状态已变化，请刷新后重试。');
+    }
+    return worktree;
+  }
+
+  /** 新建反向提交和撤回到暂存区都会改变引用，即使 Git 失败也要读回实际状态。 */
+  async function runHistoryMutation<T extends GitRevertResult | GitUncommitResult>(worktree: Worktree, action: () => Promise<T>) {
     beginMutation();
     try {
-      let result: GitRevertResult | undefined;
+      let result: T | undefined;
       let failure: unknown;
       try { result = await action(); }
       catch (error) { failure = error; }
-      const pending = result?.outcome === 'conflicts' || result?.outcome === 'pending';
-      if (result && !pending && worktree.operation) {
+      const outcome = result && 'outcome' in result ? result.outcome : null;
+      const pending = outcome === 'conflicts' || outcome === 'pending';
+      if (outcome && !pending && worktree.operation) {
         // 完成后即使状态重读失败也不能再次操作上一轮 REVERT_HEAD。
         set({ repositories: repositoriesWith({ ...worktree, operation: null }) });
       }
       const warning = await refreshAfterRefMutation(worktree,
         !result ? '操作失败，且无法刷新仓库状态' : pending ? '撤销尚未完成，且无法刷新仓库状态' : undefined);
-      if (pending || currentWorktree().operation?.kind === 'revert') set({ view: 'changes' });
+      if (result && 'message' in result) {
+        // 以刷新完成时的草稿为准，不能覆盖用户在预览后输入的内容。
+        const draft = { message: result.message };
+        set(state => ({
+          view: 'changes',
+          drafts: state.drafts[worktree.id]?.message ? state.drafts : { ...state.drafts, [worktree.id]: draft },
+        }));
+      } else if (pending || currentWorktree().operation?.kind === 'revert') set({ view: 'changes' });
       const message = [result ? result.warning : errorMessage(failure), warning].filter(Boolean).join('\n') || null;
       set({ error: message });
       if (!result) throw Object.assign(new Error(errorMessage(failure)), { cause: failure });
@@ -939,7 +982,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
     }
     const { head, revertHead } = operation;
     const command = action === 'continue' ? nativeGit.continueRevert : nativeGit.abortRevert;
-    return runRevertMutation(worktree, () => command(worktree.path, head, revertHead, `refs/heads/${worktree.branch}`));
+    return runHistoryMutation(worktree, () => command(worktree.path, head, revertHead, `refs/heads/${worktree.branch}`));
   }
 
   function nativeWorktree() {
@@ -1358,13 +1401,32 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       if (!Number.isInteger(parentIndex) || parentIndex < 0 || parentIndex >= Math.max(1, preview.parents.length)) {
         throw new Error('所选父提交不存在，请重新选择。');
       }
-      return runRevertMutation(worktree, () => {
+      return runHistoryMutation(worktree, () => {
         revertPreviewWorktrees.delete(preview);
         return nativeGit.revertCommit(worktree.path, preview, parentIndex);
       });
     },
     continueRevert: () => resumeRevert('continue'),
     abortRevert: () => resumeRevert('abort'),
+    previewUncommit: async (oid, expectedHead) => {
+      const worktree = uncommitWorktree(oid, expectedHead);
+      const version = statusVersion;
+      const preview = await nativeGit.previewUncommit(worktree.path, oid, expectedHead);
+      if (version !== statusVersion || get().activeWorktreeId !== worktree.id || preview.oid !== oid || preview.targetOid !== expectedHead) {
+        throw new Error('工作区状态已变化，请刷新后重试。');
+      }
+      uncommitWorktree(oid, expectedHead, preview);
+      uncommitPreviewWorktrees.set(preview, worktree.id);
+      return preview;
+    },
+    uncommit: async preview => {
+      const worktree = uncommitWorktree(preview.oid, preview.targetOid, preview);
+      if (uncommitPreviewWorktrees.get(preview) !== worktree.id) throw new Error('工作区状态已变化，请刷新后重试。');
+      return runHistoryMutation(worktree, () => {
+        uncommitPreviewWorktrees.delete(preview);
+        return nativeGit.uncommit(worktree.path, preview);
+      });
+    },
     selectFile: (fileId, area) => {
       if (get().busy) return;
       const worktree = currentWorktree();

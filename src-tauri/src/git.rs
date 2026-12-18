@@ -34,6 +34,7 @@ use image::ImageFormat;
 pub mod merge;
 pub mod remote;
 pub mod revert;
+pub mod uncommit;
 use merge::{GitOperation, operation};
 
 #[cfg(target_os = "macos")]

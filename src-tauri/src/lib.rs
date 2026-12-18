@@ -41,6 +41,8 @@ pub fn run() {
             git::revert::git_revert,
             git::revert::git_revert_continue,
             git::revert::git_revert_abort,
+            git::uncommit::git_uncommit_preview,
+            git::uncommit::git_uncommit,
             git::history::git_history_ref,
             git::history::git_history,
             git::history::git_commit_detail,

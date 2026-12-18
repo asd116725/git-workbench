@@ -261,6 +261,37 @@ fn remote_command(repo: &Path, args: &[&str]) -> Command {
     command
 }
 
+/// 撤回前只读核对跟踪目标，不更新本地引用，也不把连接失败当作尚未推送。
+pub(super) fn verify_upstream_tip(
+    repo: &Path,
+    remote: &str,
+    branch: &str,
+    expected: &str,
+) -> GitResult<()> {
+    let unavailable = "无法核实远端状态，请检查网络和凭据后重试。";
+    let fetch_url = git_line(repo, &["remote", "get-url", "--", remote])?;
+    let push_urls = git_line(
+        repo,
+        &["remote", "get-url", "--push", "--all", "--", remote],
+    )?;
+    if push_urls != fetch_url {
+        return Err("上游的获取和推送地址不同，无法安全确认待推送状态。".into());
+    }
+    let target = format!("refs/heads/{branch}");
+    let command = remote_command(repo, &["ls-remote", "--refs", "--", remote, &target]);
+    let bytes = run_remote_command(command, BACKGROUND_FETCH_TIMEOUT)
+        .and_then(checked)
+        .map_err(|_| unavailable)?;
+    let expected_line = format!("{expected}\t{target}");
+    if !bytes
+        .split(|b| *b == b'\n')
+        .any(|line| line == expected_line.as_bytes())
+    {
+        return Err("远端分支已变化或已删除，请先获取最新状态。".into());
+    }
+    Ok(())
+}
+
 fn ensure_branch_ready(repo: &Path) -> GitResult<String> {
     if operation(repo)?.is_some() {
         return Err("请先完成或中止当前 Git 操作，再拉取或推送。".into());

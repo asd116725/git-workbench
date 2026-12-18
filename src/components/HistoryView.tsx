@@ -11,12 +11,14 @@ import { ChangeFileTree } from './ChangeFileTree';
 import { FileIcon } from './FileIcon';
 import { CodeDiff } from './CodeDiff';
 import { RevertCommitDialog } from './RevertCommitDialog';
+import { UncommitDialog } from './UncommitDialog';
 import { buildChangeTree } from '../lib/change-tree';
 import { historyDateGroup, historyTime } from '../lib/history-display';
 import { historyFileSnapshot } from '../lib/history-git';
 import { useHistory } from '../lib/history-store';
 import { nativeGit } from '../lib/native-git';
-import { findWorktree, isActiveWorktreeBusy, revertStartBlockReason, usePreferences, useWorkbench } from '../lib/store';
+import { findWorktree, isActiveWorktreeBusy, revertStartBlockReason, uncommitUpstreamBlockReason, usePreferences, useWorkbench } from '../lib/store';
+import { uncommitTarget, type UncommitTarget } from '../lib/uncommit-view';
 import type { HistoryCommitSummary } from '../lib/history-types';
 import type { FileSnapshot, GitBranch, Worktree } from '../lib/types';
 import './history-view.css';
@@ -25,9 +27,18 @@ function Icon({ name }: { name: string }) {
   return <i className={`codicon codicon-${name}`} aria-hidden="true" />;
 }
 
+async function copyHash(oid: string) {
+  try {
+    await navigator.clipboard.writeText(oid);
+    toast.success(t('已复制完整 Hash'));
+  } catch {
+    toast.error(t('复制失败，请在提交详情中选择 Hash 复制。'));
+  }
+}
+
 function CopyHash({ oid }: { oid: string }) {
   useI18n();
-  return <Button variant="ghost" size="icon-xs" className="history-copy" aria-label={t("复制完整 Hash {value1}", { value1: oid })} title={t("复制完整 Hash")} onClick={() => void navigator.clipboard.writeText(oid).then(() => toast.success(t("已复制完整 Hash"))).catch(() => toast.error(t("复制失败，请在提交详情中选择 Hash 复制。")))}><Icon name="copy" /></Button>;
+  return <Button variant="ghost" size="icon-xs" className="history-copy" aria-label={t("复制完整 Hash {value1}", { value1: oid })} title={t("复制完整 Hash")} onClick={() => void copyHash(oid)}><Icon name="copy" /></Button>;
 }
 
 /** 历史范围只用于读取引用，不复用分支检出命令。 */
@@ -55,16 +66,22 @@ function HistoryReference({ worktree, reference, onChange }: { worktree: Worktre
   </div>;
 }
 
+type HistoryAction = { branch: string } & (
+  | { kind: 'revert'; commit: HistoryCommitSummary }
+  | { kind: 'uncommit'; target: UncommitTarget }
+);
+
 /** 浏览会话独立于本地更改，撤销前固定右键所在行和当时的分支。 */
 export function HistoryView({ worktree }: { worktree: Worktree }) {
   const { language } = useI18n();
   const state = useHistory.getState();
   const session = useHistory(state => state.sessions[worktree.id]);
   const locked = useWorkbench(state => isActiveWorktreeBusy(state) || state.refreshing);
-  const [target, setTarget] = useState<{ commit: HistoryCommitSummary; branch: string } | null>(null);
+  const [action, setAction] = useState<HistoryAction | null>(null);
   const blocked = locked || session?.loading ? 'Git 操作正在进行，请稍候。'
     : session?.error || session?.updated ? '请刷新提交历史后再撤销。'
     : revertStartBlockReason(worktree, session?.reference ?? null);
+  const uncommitBlocked = blocked || uncommitUpstreamBlockReason(worktree, session?.outgoing?.upstream);
   const { ensure, checkForUpdates, setQuery } = state;
   const { fontSize, historyDiffMode, setHistoryDiffMode, layout, setLayout } = usePreferences();
   const search = session?.searchInput ?? '';
@@ -113,6 +130,7 @@ export function HistoryView({ worktree }: { worktree: Worktree }) {
             {session?.loading && <div className="history-progress" role="status"><Icon name="loading spin" />{t("正在读取提交…")}</div>}
             {session?.commits.map((commit, index, commits) => {
               const outgoing = outgoingOids.has(commit.oid);
+              const target = uncommitTarget(commit, session, outgoingOids);
               const group = historyDateGroup(commit.committedAt);
               const showGroup = index === 0 || historyDateGroup(commits[index - 1].committedAt) !== group;
               return <Fragment key={commit.oid}>
@@ -129,10 +147,22 @@ export function HistoryView({ worktree }: { worktree: Worktree }) {
                   <ContextMenu.Portal>
                     <ContextMenu.Content className="history-commit-menu" collisionPadding={8}>
                       <ContextMenu.Label>{t('提交 {hash}', { hash: commit.shortHash })}</ContextMenu.Label>
-                      <ContextMenu.Item disabled={Boolean(blocked)} onSelect={() => setTarget({ commit, branch: worktree.branch })}>
-                        <Icon name="discard" />{t('撤销提交…')}
+                      {target && <>
+                        <ContextMenu.Item disabled={Boolean(uncommitBlocked)} onSelect={() => setAction({ kind: 'uncommit', target, branch: worktree.branch })}>
+                          <Icon name="reply" />
+                          {t(target.expectedHead === target.oid ? '撤回到暂存区…' : '恢复原提交的更改到暂存区…')}
+                          {!uncommitBlocked && <span className="history-recommendation">{t('推荐')}</span>}
+                        </ContextMenu.Item>
+                        {!blocked && uncommitBlocked && <p>{translateMessage(uncommitBlocked)}</p>}
+                      </>}
+                      <ContextMenu.Item disabled={Boolean(blocked)} onSelect={() => setAction({ kind: 'revert', commit, branch: worktree.branch })}>
+                        <Icon name="discard" />{t(commit.parents.length > 1 ? '撤销合并…' : '创建反向提交…')}
                       </ContextMenu.Item>
                       {blocked && <p>{translateMessage(blocked)}</p>}
+                      <ContextMenu.Separator />
+                      <ContextMenu.Item onSelect={() => void copyHash(commit.oid)}>
+                        <Icon name="copy" />{t('复制完整 Hash')}
+                      </ContextMenu.Item>
                     </ContextMenu.Content>
                   </ContextMenu.Portal>
                 </ContextMenu.Root>
@@ -167,6 +197,8 @@ export function HistoryView({ worktree }: { worktree: Worktree }) {
         </section>
       </Panel>
     </Group>
-    {target && target.branch === worktree.branch && <RevertCommitDialog worktree={worktree} commit={target.commit} blocked={blocked} onClose={() => setTarget(null)} />}
+    {action && action.branch === worktree.branch && (action.kind === 'uncommit'
+      ? <UncommitDialog worktree={worktree} target={action.target} blocked={uncommitBlocked} onClose={() => setAction(null)} />
+      : <RevertCommitDialog worktree={worktree} commit={action.commit} blocked={blocked} onClose={() => setAction(null)} />)}
   </section>;
 }

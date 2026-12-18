@@ -207,7 +207,9 @@ Example commit `739ac6d` is selected with its **Unpushed** badge and the histori
 
 Historical files and diffs are read-only snapshots from Git. Use **Load more** to browse older commits.
 
-To undo a change, right-click the commit on the checked-out branch and choose **Revert commit…**. Check the branch, hash, and original changes. For a merge, choose the parent to keep as the mainline. Confirm to create a new local commit that reverses those changes and preserves the original history. [Revert requirements and conflict recovery →](user-manual.md#revert-a-commit-1210)
+Right-click the latest unpushed single-parent commit and choose **Undo and stage changes…**. If the latest two unpushed commits are a commit and its exact revert, right-click either and choose **Stage original changes…**. The app checks the upstream and stages the original edits while keeping any existing draft. [Undo and stage changes →](user-manual.md#undo-and-stage-changes-1220)
+
+To preserve the existing history, choose **Create revert commit…** or **Revert merge…**. For a merge, select the parent to keep as the mainline. [Revert requirements and conflict recovery →](user-manual.md#revert-a-commit-1210)
 
 <a id="search-filter-history"></a>
 

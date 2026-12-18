@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { ChangeArea, FileSnapshot, GitBlameSource, GitDiffContent, GitDiscardPreview, GitBranch, GitBranchSync, GitCheckoutResult, GitCreateBranchResult, GitDeleteBranchPreview, GitDeleteBranchResult, GitFileStatus, GitLineCommit, GitMergePreview, GitMergeResult, GitOperation, GitRemoteResult, GitRemoteStatus, GitRevertPreview, GitRevertResult, Repository, Worktree } from './types';
+import type { ChangeArea, FileSnapshot, GitBlameSource, GitDiffContent, GitDiscardPreview, GitBranch, GitBranchSync, GitCheckoutResult, GitCreateBranchResult, GitDeleteBranchPreview, GitDeleteBranchResult, GitFileStatus, GitLineCommit, GitMergePreview, GitMergeResult, GitOperation, GitRemoteResult, GitRemoteStatus, GitRevertPreview, GitRevertResult, GitUncommitPreview, GitUncommitResult, Repository, Worktree } from './types';
 
 /** 原生仓库 ID 以公共 Git 目录为后缀，可独立于各工作目录定位共享元数据。 */
 export const nativeRepositoryIdPrefix = 'native-repository:';
@@ -150,6 +150,12 @@ export const nativeGit = {
     invoke<GitRevertResult>('git_revert_continue', { repoPath, expectedHead, expectedRevertHead, expectedRef }),
   abortRevert: (repoPath: string, expectedHead: string, expectedRevertHead: string, expectedRef: string) =>
     invoke<GitRevertResult>('git_revert_abort', { repoPath, expectedHead, expectedRevertHead, expectedRef }),
+  /** oid 指向要恢复到暂存区的原提交，expectedHead 固定历史快照，允许两者组成抵消对。 */
+  previewUncommit: (repoPath: string, oid: string, expectedHead: string) =>
+    invoke<GitUncommitPreview>('git_uncommit_preview', { repoPath, oid, expectedHead }),
+  /** 原生层在线核对上游并重新验证本地分支，成功时返回原提交说明。 */
+  uncommit: (repoPath: string, preview: GitUncommitPreview) =>
+    invoke<GitUncommitResult>('git_uncommit', { repoPath, preview }),
   diff: (repoPath: string, path: string, area: ChangeArea) => invoke<GitDiffContent>('git_diff', { repoPath, path, area }),
   /** null 表示该行仍在本地，Git 查询失败通过异常返回。 */
   blameLine: (repoPath: string, source: GitBlameSource, lineNumber: number, contents: string | null) =>

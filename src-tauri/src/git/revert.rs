@@ -29,7 +29,7 @@ fn local_branch(repo: &Path) -> GitResult<String> {
 }
 
 /// --no-commit 允许基于脏索引执行，应用必须自行排除已有的暂存内容。
-fn clean_target(repo: &Path) -> GitResult<(String, String)> {
+pub(super) fn clean_target(repo: &Path) -> GitResult<(String, String)> {
     if operation(repo)?.is_some() || merge::git_path(repo, "sequencer")?.exists() {
         return Err("请先完成或中止当前 Git 操作，再撤销提交。".into());
     }
@@ -75,7 +75,7 @@ pub(super) fn preview(repo: &Path, oid: &str) -> GitResult<GitRevertPreview> {
 }
 
 /// Git 还原已删除的文件时会直接覆盖同名的忽略文件，普通 status 看不到它们。
-fn protect_ignored(repo: &Path, oid: &str, parent: &str) -> GitResult<()> {
+pub(super) fn protect_ignored(repo: &Path, oid: &str, parent: &str) -> GitResult<()> {
     // 禁用重命名检测，让改名前需要重新写入的旧路径也以新增文件出现。
     let restored = utf8(git(
         repo,

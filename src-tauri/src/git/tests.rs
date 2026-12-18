@@ -5,6 +5,8 @@ use tempfile::TempDir;
 mod branch_management_tests;
 #[path = "revert_tests.rs"]
 mod revert_tests;
+#[path = "uncommit_tests.rs"]
+mod uncommit_tests;
 
 fn stage(repo: &Path, path: &str) -> GitResult<()> {
     stage_paths(repo, &[path.into()])

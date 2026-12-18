@@ -1,5 +1,17 @@
 /** 应用自有提示的完整原文与模板；参数保留仓库数据和 Git 输出原文。 */
 export const systemMessages: Record<string, { en: string; 'zh-TW': string }> = {
+  "未撤回提交，部分文件可能已恢复，请检查本地更改。\n{error}": {"en": "The commits were not removed. Some files may have been restored. Check Local changes.\n{error}", "zh-TW": "未撤回提交，部分檔案可能已還原，請檢查本機變更。\n{error}"},
+  "分支、提交或上游已变化，请刷新历史后重新确认。": {"en": "The branch, commit, or upstream changed. Refresh history and review the operation again.", "zh-TW": "分支、提交或上游已變更，請重新整理歷史後再次確認。"},
+  "无法确认远程上游，请检查跟踪配置并获取最新状态。": {"en": "Cannot verify the remote upstream. Check the tracking settings and fetch the latest changes.", "zh-TW": "無法確認遠端上游，請檢查追蹤設定並取得最新狀態。"},
+  "该提交已包含在上游分支中，不能撤回到暂存区。": {"en": "This commit is already on the upstream branch and cannot be undone to staging.", "zh-TW": "此提交已包含在上游分支中，無法撤回到暫存區。"},
+  "仅支持撤回最新的普通提交，或恢复与其反向提交完全抵消的原提交。": {"en": "Only the latest single-parent commit or a commit fully canceled by its immediate revert can be restored to staging.", "zh-TW": "僅支援撤回最新的一般提交，或還原與其反向提交完全抵銷的原提交。"},
+  "浅克隆缺少上游历史，无法确认该提交是否已推送。": {"en": "This shallow clone lacks enough upstream history to check whether the commit has been pushed.", "zh-TW": "淺層複製缺少上游歷史，無法確認此提交是否已推送。"},
+  "此提交没有可以恢复到暂存区的更改。": {"en": "This commit has no changes to stage.", "zh-TW": "此提交沒有可還原到暫存區的變更。"},
+  "未撤回提交，工作区未能完全还原，请检查本地更改。\n{error}": {"en": "The commit was not undone. The working tree could not be fully restored. Check Local changes.\n{error}", "zh-TW": "未撤回提交，工作區未能完全還原，請檢查本機變更。\n{error}"},
+  "已撤回提交，但无法写入暂存区，请检查本地更改。\n{error}": {"en": "The commit was undone, but staging failed. Check Local changes.\n{error}", "zh-TW": "已撤回提交，但無法寫入暫存區，請檢查本機變更。\n{error}"},
+  "无法核实远端状态，请检查网络和凭据后重试。": {"en": "Cannot verify the remote. Check your network and credentials, then try again.", "zh-TW": "無法確認遠端狀態，請檢查網路和認證資料後重試。"},
+  "上游的获取和推送地址不同，无法安全确认待推送状态。": {"en": "Fetch and push URLs differ. The app cannot safely verify whether the commit has been pushed.", "zh-TW": "上游的擷取與推送位址不同，無法安全確認待推送狀態。"},
+  "远端分支已变化或已删除，请先获取最新状态。": {"en": "The remote branch changed or was deleted. Fetch the latest state first.", "zh-TW": "遠端分支已變更或已刪除，請先取得最新狀態。"},
   "请在顶部操作栏继续或中止撤销。": {"en": "Continue or abort the revert in the top bar.", "zh-TW": "請在頂端操作列繼續或中止撤銷。"},
   "请刷新提交历史后再撤销。": {"en": "Refresh the commit history before reverting.", "zh-TW": "請重新整理提交歷史後再撤銷。"},
   "请切换到当前分支的提交历史后再撤销。": {"en": "Switch to the current branch’s history before reverting.", "zh-TW": "請切換到目前分支的提交歷史後再撤銷。"},

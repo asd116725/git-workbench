@@ -39,6 +39,8 @@ export interface HistoryPage {
 export interface HistoryOutgoing {
   upstream: string;
   oids: string[];
+  /** 仅当分支顶部两条待推送提交构成完整抵消时，提供可恢复的原提交。 */
+  recoveryOid?: string | null;
 }
 
 /** 引用与同步状态一起读取；outgoing 为 null 时不能判定任何记录待推送。 */

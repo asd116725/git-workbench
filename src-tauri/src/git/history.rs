@@ -12,9 +12,12 @@ pub struct HistoryRef {
 
 /// 可达提交集合独立于搜索和分页；缺少可靠上游时不生成待推送标识。
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HistoryOutgoing {
     pub upstream: String,
     pub oids: Vec<String>,
+    /// 顶端两条待推送提交完全抵消时，指向应恢复的原提交。
+    pub recovery_oid: Option<String>,
 }
 
 /// 历史列表只携带提交元数据，文件和正文在选中后读取。
@@ -57,9 +60,9 @@ pub struct CommitDetail {
     pub files: Vec<CommitFile>,
 }
 
-struct CommitRecord {
-    summary: CommitSummary,
-    message: String,
+pub(super) struct CommitRecord {
+    pub(super) summary: CommitSummary,
+    pub(super) message: String,
 }
 
 struct FileRecord {
@@ -138,9 +141,22 @@ fn history_reference(repo_path: &str, reference: Option<&str>) -> GitResult<Hist
     if let (Some(snapshot), Some((upstream, upstream_oid))) = (&resolved.oid, upstream) {
         resolved.outgoing = git_line(&repo, &["rev-list", snapshot, "--not", &upstream_oid, "--"])
             .ok()
-            .map(|output| HistoryOutgoing {
-                upstream,
-                oids: output.lines().map(str::to_owned).collect(),
+            .map(|output| {
+                let oids: Vec<_> = output.lines().map(str::to_owned).collect();
+                // 识别失败不能影响正常的历史浏览和待推送状态。
+                let recovery_oid = if oids.len() >= 2 && upstream.starts_with("refs/remotes/") {
+                    uncommit::recovery_oid(&repo, snapshot)
+                        .ok()
+                        .flatten()
+                        .filter(|oid| oids.contains(oid))
+                } else {
+                    None
+                };
+                HistoryOutgoing {
+                    upstream,
+                    oids,
+                    recovery_oid,
+                }
             });
     }
     Ok(resolved)
@@ -216,7 +232,7 @@ fn history_command(repo: &Path) -> Command {
     command
 }
 
-fn commit_record(repo: &Path, oid: &str) -> GitResult<CommitRecord> {
+pub(super) fn commit_record(repo: &Path, oid: &str) -> GitResult<CommitRecord> {
     validate_commit(repo, oid)?;
     let bytes = checked(
         history_command(repo)

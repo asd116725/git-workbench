@@ -274,13 +274,24 @@ Historical files and diffs are read-only. Files and directories have no staging,
 - Checks are deferred while history is hidden and run on the next visit. Ordinary local-state refreshes do not clear loaded history.
 - Each worktree keeps its history filter, search, commit, parent, and file selection for the current session. Switching between **Local changes / History** preserves their selections and commit drafts. Historical content and browsing sessions are not persisted locally. They are read again after relaunch.
 
+### Undo and stage changes (1.22.0)
+
+To revise a local commit, open **History** on the checked-out local branch and right-click the commit. Finish or abort any Git operation first. Make sure the working tree and index are clean and there are no untracked files.
+
+- **Undo and stage changes…** applies to the latest unpushed commit with one parent. Review the files and confirm to move the branch back to the parent and keep the changes staged.
+- **Stage original changes…** applies when the latest two commits are unpushed and the latest explicitly references and completely reverses the previous single-parent commit. Right-click either commit, review both hashes and the original files, then confirm. Both commits leave the branch and the original changes return to staging. Earlier commits remain intact.
+
+Neither action creates a new commit or pushes anything. The app opens **Local changes** and fills an empty draft with the original subject and body. An existing draft is preserved. You can edit the code, adjust staging, and commit again.
+
+The outgoing badge uses locally fetched information. On confirmation the app checks the remote upstream online. It stops if tracking cannot be verified, the remote is unreachable, or the upstream or local state has changed. Check your network and tracking settings, then **Fetch** and review history again. For published commits, use the revert action below.
+
 ### Revert a commit (1.21.0)
 
 Use `git revert` to undo a single commit, even an older one or one you have already pushed. Git creates a new commit on your current local branch and preserves the original history. Push the new commit when you are ready.
 
 1. Open a local repository in the desktop app. Finish or abort any ongoing Git operation. Make sure the working tree and index are clean and there are no untracked files.
 2. In **History**, select **Current branch** or the checked-out local branch by name. You cannot revert while viewing another branch, a remote branch, or a detached HEAD.
-3. Right-click the commit and choose **Revert commit…**. Check the target branch, commit hash, and files changed by the original commit. Later edits can affect the result or cause conflicts.
+3. Right-click the commit and choose **Create revert commit…** or **Revert merge…**. Check the target branch, commit hash, and files changed by the original commit. Later edits can affect the result or cause conflicts.
 4. For a merge commit, choose the mainline parent. The default is parent 1, usually the branch before the merge. The file list updates to show what the merge changed relative to that parent. Merging the same branch again generally will not restore the reverted changes.
 5. Confirm the revert. If you switched branches or the branch tip changed during review, refresh history and review the commit again.
 

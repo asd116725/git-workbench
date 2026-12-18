@@ -84,6 +84,39 @@ fn outgoing_history_uses_reachability_for_merges_and_updates_after_push() {
 }
 
 #[test]
+fn history_recognizes_short_reference_pair_only_while_both_are_outgoing() {
+    let repo = Repo::new();
+    let base = repo.initial();
+    let upstream = "refs/remotes/origin/main";
+    git(&repo.root, &["update-ref", upstream, &base]).unwrap();
+    track(&repo.root, "main", "origin/main");
+    repo.save("file.txt", "changed\n");
+    let original = repo.commit("feat: 修改文件");
+    git(
+        &repo.root,
+        &[
+            "-c",
+            "revert.reference=true",
+            "revert",
+            "--no-edit",
+            &original,
+        ],
+    )
+    .unwrap();
+    let read = || {
+        history_reference(repo.root.to_str().unwrap(), None)
+            .unwrap()
+            .outgoing
+            .unwrap()
+    };
+    let pending = read();
+    assert_eq!(pending.recovery_oid.as_ref(), Some(&original));
+    assert_eq!(pending.oids.len(), 2);
+    git(&repo.root, &["update-ref", upstream, &original]).unwrap();
+    assert!(read().recovery_oid.is_none());
+}
+
+#[test]
 fn outgoing_history_is_independent_of_pages_search_and_selected_branch() {
     let repo = Repo::new();
     let commits = repo.chain(60);

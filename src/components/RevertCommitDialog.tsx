@@ -13,13 +13,11 @@ import type { GitRevertPreview, Worktree } from '../lib/types';
 import { FileIcon } from './FileIcon';
 import './revert-commit.css';
 
-/** 原提交的文件清单用于核对范围，后续提交可能已改变实际撤销结果。 */
-function RevertFiles({ files, parentIndex, merging }: {
-  files: HistoryChangedFile[]; parentIndex: number; merging: boolean;
-}) {
+/** 撤回和反向提交使用同一份原始文件清单，合并时额外注明比较的父提交。 */
+export function CommitChanges({ files, parentIndex }: { files: HistoryChangedFile[]; parentIndex?: number }) {
   return <details className="revert-files" open>
     <summary><i className="codicon codicon-chevron-down" aria-hidden="true" />
-      {merging ? t('相对父提交 {number} 的更改', { number: parentIndex + 1 }) : t('原提交的更改')}
+      {parentIndex !== undefined ? t('相对父提交 {number} 的更改', { number: parentIndex + 1 }) : t('原提交的更改')}
       <span>{t('（{count} 个文件）', { count: files.length })}</span>
     </summary>
     {files.length > 0 && <ul>{files.map(file => {
@@ -100,7 +98,7 @@ export function RevertCommitDialog({ worktree, commit, blocked, onClose }: {
     <DialogContent className="revert-dialog" overlayClassName="revert-overlay" showCloseButton={!submitting}
       onOpenAutoFocus={event => { event.preventDefault(); cancelRef.current?.focus(); }}>
       <DialogHeader>
-        <DialogTitle><i className="codicon codicon-discard" aria-hidden="true" />{t(merging ? '撤销这次合并？' : '撤销这次提交？')}</DialogTitle>
+        <DialogTitle><i className="codicon codicon-discard" aria-hidden="true" />{t(merging ? '撤销这次合并？' : '创建反向提交？')}</DialogTitle>
         <DialogDescription>{description[0]}<span className="revert-target"><i className="codicon codicon-git-branch" aria-hidden="true" />{worktree.branch}</span>{description[1]}</DialogDescription>
       </DialogHeader>
       <div className="revert-summary">
@@ -124,7 +122,7 @@ export function RevertCommitDialog({ worktree, commit, blocked, onClose }: {
           </label>;
         })}</div>
       </fieldset>}
-      {files ? <RevertFiles files={files} parentIndex={parentIndex} merging={merging} />
+      {files ? <CommitChanges files={files} parentIndex={merging ? parentIndex : undefined} />
         : !issue && <p role="status">{t('正在检查撤销内容…')}</p>}
       {merging && <p className="revert-warning"><i className="codicon codicon-warning" aria-hidden="true" />{t('以后再次合并同一分支时，Git 不会自动恢复这次撤销的改动。')}</p>}
       {issue && <div className="revert-error"><pre className="inline-error" role="alert">{translateMessage(issue)}</pre>
@@ -134,7 +132,7 @@ export function RevertCommitDialog({ worktree, commit, blocked, onClose }: {
         <Button ref={cancelRef} variant="outline" disabled={submitting} onClick={onClose}>{t('取消')}</Button>
         <Button disabled={!preview || !files?.length || !!issue || submitting} onClick={() => void confirm()}>
           <i className={`codicon codicon-${submitting ? 'loading spin' : 'discard'}`} aria-hidden="true" />
-          {t(submitting ? '正在撤销提交…' : '确认撤销')}
+          {t(submitting ? '正在撤销提交…' : merging ? '确认撤销' : '创建反向提交')}
         </Button>
       </div>
     </DialogContent>

@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CodeDiffProps } from './CodeDiff';
 import { HistoryView } from './HistoryView';
+import { uncommitTarget } from '../lib/uncommit-view';
 import type { HistoryCommitDetail, HistoryCommitSummary, HistorySession } from '../lib/history-types';
 import type { FileSnapshot, Worktree } from '../lib/types';
 
@@ -9,7 +10,7 @@ const hooks = vi.hoisted(() => ({ history: vi.fn(), preferences: vi.fn(), workbe
 vi.mock('../lib/history-store', () => ({ useHistory: Object.assign(hooks.history, { getState: () => hooks.history() }) }));
 vi.mock('../lib/store', () => ({
   usePreferences: hooks.preferences, useWorkbench: hooks.workbench,
-  isActiveWorktreeBusy: () => false, revertStartBlockReason: () => null,
+  isActiveWorktreeBusy: () => false, revertStartBlockReason: () => null, uncommitUpstreamBlockReason: () => null,
 }));
 vi.mock('./CodeDiff', () => ({
   CodeDiff: ({ file, mode, fontSize, originalLabel, modifiedLabel, onStageHunk }: CodeDiffProps) => <section data-testid="history-code-diff" data-mode={mode} data-font-size={fontSize} data-stage-action={Boolean(onStageHunk)}><span>{originalLabel}</span><span>{modifiedLabel}</span><pre>{file?.index}</pre></section>,
@@ -38,6 +39,42 @@ function renderHistory(current: HistorySession, target = worktree) {
 beforeEach(() => {
   hooks.preferences.mockReturnValue({ fontSize: 17, diffMode: 'split', historyDiffMode: 'inline', layout: {}, setLayout: vi.fn(), setHistoryDiffMode: vi.fn() });
   hooks.workbench.mockImplementation(selector => selector({ repositories: [] }));
+});
+
+describe('撤回到暂存区的菜单范围', () => {
+  const upstream = 'refs/remotes/origin/main';
+  const revert = { ...commit, oid: 'c'.repeat(40), subject: 'Revert "feat: 添加预览"', parents: [commit.oid] };
+  const oids = [revert.oid, commit.oid];
+  const pair = session({ snapshot: revert.oid, outgoing: { upstream, oids, recoveryOid: commit.oid } });
+
+  it('配对两条记录都指向原提交，即使搜索结果只显示其中一条', () => {
+    for (const item of [revert, commit]) {
+      const filtered = { ...pair, commits: [item] };
+      expect(uncommitTarget(item, filtered, new Set(oids))).toEqual({ expectedHead: revert.oid, oid: commit.oid });
+    }
+  });
+
+  it('只有标题相似时不恢复两条，较早记录即使排在搜索首位也不能撤回', () => {
+    const current = session({ snapshot: revert.oid, outgoing: { upstream, oids }, commits: [commit] });
+    expect(uncommitTarget(revert, current, new Set(oids))).toEqual({ expectedHead: revert.oid, oid: revert.oid });
+    expect(uncommitTarget(commit, current, new Set(oids))).toBeNull();
+  });
+
+  it('任一条记录已推送时不显示配对恢复入口', () => {
+    for (const item of [revert, commit]) {
+      expect(uncommitTarget(item, pair, new Set([revert.oid]))).toBeNull();
+      expect(uncommitTarget(item, pair, new Set([commit.oid]))).toBeNull();
+    }
+  });
+
+  it('已推送、合并、首次提交均无单条撤回入口，无上游时保留禁用入口', () => {
+    const current = session({ outgoing: { upstream, oids: [] } });
+    expect(uncommitTarget(commit, current, new Set())).toBeNull();
+    for (const parents of [[], [commit.oid, revert.oid]]) {
+      expect(uncommitTarget({ ...commit, parents }, session(), new Set())).toBeNull();
+    }
+    expect(uncommitTarget(commit, session(), new Set())).toEqual({ expectedHead: commit.oid, oid: commit.oid });
+  });
 });
 
 describe('提交历史三栏展示', () => {
